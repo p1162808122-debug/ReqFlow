@@ -18,3 +18,5 @@ frontend-vue/dist/
 .DS_Store
 .vscode/
 .idea/
+/*.html
+/资料/
