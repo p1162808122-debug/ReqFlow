@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Cpu, KeyRound, PlugZap, RefreshCw, Server, Trash2, X } from '@lucide/vue'
@@ -39,6 +39,15 @@ const saving = ref(false)
 const deletingId = ref<string | null>(null)
 const activePreset = ref<string>('openai_compatible')
 const lastTestResult = ref<ProviderTestResponse | null>(null)
+const probeHint = computed(() => {
+  if (!lastTestResult.value) {
+    return '点击「测试连接」可提前校验连通性与三项能力；直接保存时也会自动检测。'
+  }
+  const allOk = CAPABILITY_LABELS.every((cap) => lastTestResult.value?.capabilities?.[cap.key])
+  return allOk
+    ? '三项能力探测已通过，可直接点击「验证能力并保存」。'
+    : '部分能力未通过探测，请确认模型兼容性后再保存。'
+})
 const availableModels = ref<string[]>([])
 const manualModelInput = ref(false)
 const fetchedForUrl = ref('')
@@ -310,100 +319,119 @@ onMounted(fetchProviders)
           </el-button>
         </div>
 
-        <div v-if="lastTestResult" class="probe-result">
-          <div class="probe-title">最近一次探测结果</div>
+        <div :class="['probe-result', { idle: !lastTestResult }]">
+          <div class="probe-header">
+            <span class="probe-title">
+              {{ lastTestResult ? '最近一次探测结果' : '能力探测状态' }}
+            </span>
+            <span v-if="!lastTestResult || testing" class="probe-status-note">
+              {{ testing ? '探测中...' : '待测试' }}
+            </span>
+          </div>
           <div class="cap-row">
             <span
               v-for="cap in CAPABILITY_LABELS"
               :key="cap.key"
-              :class="['cap-pill', lastTestResult.capabilities[cap.key] ? 'ok' : 'fail']"
+              :class="[
+                'cap-pill',
+                lastTestResult
+                  ? lastTestResult.capabilities[cap.key]
+                    ? 'ok'
+                    : 'fail'
+                  : 'pending',
+              ]"
             >
-              <Check v-if="lastTestResult.capabilities[cap.key]" :size="11" />
-              <X v-else :size="11" />
+              <Check v-if="lastTestResult && lastTestResult.capabilities[cap.key]" :size="11" />
+              <X v-else-if="lastTestResult" :size="11" />
               {{ cap.label }}
             </span>
           </div>
-          <div v-if="Object.keys(lastTestResult.probe_errors || {}).length" class="probe-errors">
+          <div v-if="lastTestResult && Object.keys(lastTestResult.probe_errors || {}).length" class="probe-errors">
             <div v-for="(err, key) in lastTestResult.probe_errors" :key="key">
               {{ key }}：{{ err }}
             </div>
           </div>
+          <p v-else class="probe-hint">
+            {{ probeHint }}
+          </p>
         </div>
       </section>
 
       <!-- Saved Profiles Card -->
-      <section class="list-card card">
-        <div class="list-head">
-          <div>
-            <div class="section-title">已保存模型</div>
-            <p class="section-desc">共 {{ providers.length }} 个可用配置；未选择时将回退到后端默认配置</p>
+      <div class="list-slot">
+        <section class="list-card card">
+          <div class="list-head">
+            <div>
+              <div class="section-title">已保存模型</div>
+              <p class="section-desc">共 {{ providers.length }} 个可用配置；未选择时将回退到后端默认配置</p>
+            </div>
           </div>
-        </div>
 
-        <div v-if="!providers.length && !loading" class="empty-list">
-          <Server :size="32" />
-          <h3>暂无自定义模型配置</h3>
-          <p>在左侧填入 OpenAI 兼容接口地址并保存后，即可在创建任务时切换选用。</p>
-        </div>
+          <div v-if="!providers.length && !loading" class="empty-list">
+            <Server :size="32" />
+            <h3>暂无自定义模型配置</h3>
+            <p>在左侧填入 OpenAI 兼容接口地址并保存后，即可在创建任务时切换选用。</p>
+          </div>
 
-        <div v-else class="profile-list">
-          <div
-            v-for="item in providers"
-            :key="item.profile_id"
-            :class="['profile-item', { selected: store.selectedProviderId === item.profile_id }]"
-          >
-            <div class="profile-top">
-              <div class="profile-identity">
-                <span class="profile-icon"><KeyRound :size="15" /></span>
-                <div class="profile-names">
-                  <div class="profile-title-row">
-                    <strong>{{ item.provider }} / {{ item.model }}</strong>
-                    <span v-if="store.selectedProviderId === item.profile_id" class="selected-badge">
-                      当前选用
-                    </span>
+          <div v-else class="profile-list">
+            <div
+              v-for="item in providers"
+              :key="item.profile_id"
+              :class="['profile-item', { selected: store.selectedProviderId === item.profile_id }]"
+            >
+              <div class="profile-top">
+                <div class="profile-identity">
+                  <span class="profile-icon"><KeyRound :size="15" /></span>
+                  <div class="profile-names">
+                    <div class="profile-title-row">
+                      <strong>{{ item.provider }} / {{ item.model }}</strong>
+                      <span v-if="store.selectedProviderId === item.profile_id" class="selected-badge">
+                        当前选用
+                      </span>
+                    </div>
+                    <div class="profile-url">{{ item.base_url }}</div>
                   </div>
-                  <div class="profile-url">{{ item.base_url }}</div>
+                </div>
+
+                <div class="profile-actions">
+                  <el-button
+                    v-if="store.selectedProviderId !== item.profile_id"
+                    size="small"
+                    class="btn-secondary use-btn"
+                    @click="store.setSelectedProviderId(item.profile_id)"
+                  >
+                    设为选用
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="danger"
+                    plain
+                    :loading="deletingId === item.profile_id"
+                    @click="handleDelete(item)"
+                  >
+                    <Trash2 :size="13" /> 删除
+                  </el-button>
                 </div>
               </div>
 
-              <div class="profile-actions">
-                <el-button
-                  v-if="store.selectedProviderId !== item.profile_id"
-                  size="small"
-                  class="btn-secondary use-btn"
-                  @click="store.setSelectedProviderId(item.profile_id)"
-                >
-                  设为选用
-                </el-button>
-                <el-button
-                  size="small"
-                  type="danger"
-                  plain
-                  :loading="deletingId === item.profile_id"
-                  @click="handleDelete(item)"
-                >
-                  <Trash2 :size="13" /> 删除
-                </el-button>
+              <div class="profile-meta">
+                <div class="cap-row">
+                  <span
+                    v-for="cap in CAPABILITY_LABELS"
+                    :key="cap.key"
+                    :class="['cap-pill', item.capabilities?.[cap.key] ? 'ok' : 'fail']"
+                  >
+                    <Check v-if="item.capabilities?.[cap.key]" :size="11" />
+                    <X v-else :size="11" />
+                    {{ cap.label }}
+                  </span>
+                </div>
+                <span class="profile-id">ID · {{ item.profile_id }}</span>
               </div>
-            </div>
-
-            <div class="profile-meta">
-              <div class="cap-row">
-                <span
-                  v-for="cap in CAPABILITY_LABELS"
-                  :key="cap.key"
-                  :class="['cap-pill', item.capabilities?.[cap.key] ? 'ok' : 'fail']"
-                >
-                  <Check v-if="item.capabilities?.[cap.key]" :size="11" />
-                  <X v-else :size="11" />
-                  {{ cap.label }}
-                </span>
-              </div>
-              <span class="profile-id">ID · {{ item.profile_id }}</span>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   </div>
 </template>
@@ -435,9 +463,9 @@ onMounted(fetchProviders)
 .btn-primary:hover { background: var(--accent); border-color: var(--accent); }
 
 .providers-grid {
-  display: grid; grid-template-columns: minmax(340px, 410px) minmax(0, 1fr); gap: 18px; align-items: start;
+  display: grid; grid-template-columns: minmax(360px, 448px) minmax(0, 1fr); gap: 20px; align-items: stretch;
 }
-.form-card, .list-card { padding: 22px; }
+.form-card, .list-card { padding: 24px; }
 .section-title { font-size: 15px; font-weight: 650; color: var(--text-primary); }
 .section-desc { margin-top: 4px; font-size: 12px; color: var(--text-muted); line-height: 1.55; }
 
@@ -451,7 +479,7 @@ onMounted(fetchProviders)
 .preset-btn:hover { border-color: var(--text-muted); color: var(--text-primary); }
 .preset-btn.active { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
-.field-group { margin-top: 13px; }
+.field-group { margin-top: 15px; }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .field-label-row .field-label { margin-bottom: 0; }
 .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
@@ -466,27 +494,43 @@ onMounted(fetchProviders)
 .model-select { width: 100%; }
 .fetch-btn { height: 32px; padding: 0 11px; font-size: 12px; }
 
-.form-actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin-top: 18px; }
+.form-actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin-top: 20px; }
 .save-btn { height: 34px; font-weight: 600; font-size: 12px; border-radius: 8px; }
 
 .probe-result {
-  margin-top: 14px; padding: 12px; border-radius: var(--radius-sm);
+  margin-top: 16px; padding: 13px 14px; border-radius: var(--radius-md);
   background: var(--bg-primary); border: 1px solid var(--border-light);
 }
-.probe-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 8px; }
+.probe-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
+}
+.probe-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.probe-status-note { font-size: 11px; color: var(--text-muted); }
+.probe-hint { margin-top: 8px; font-size: 11px; color: var(--text-muted); line-height: 1.5; }
 .probe-errors { margin-top: 8px; font-size: 11px; color: var(--danger); line-height: 1.5; }
 
-.list-head { margin-bottom: 14px; }
+.list-slot { position: relative; min-width: 0; min-height: 0; }
+.list-card {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.list-head { flex-shrink: 0; margin-bottom: 14px; }
 .empty-list {
-  padding: 56px 20px; text-align: center; color: var(--text-muted);
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 32px 20px; text-align: center; color: var(--text-muted);
 }
 .empty-list svg { margin-bottom: 10px; color: var(--text-placeholder); }
 .empty-list h3 { font-size: 14px; color: var(--text-primary); margin-bottom: 4px; }
 .empty-list p { font-size: 12px; }
 
-.profile-list { display: flex; flex-direction: column; gap: 10px; }
+.profile-list {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px;
+  padding-right: 4px;
+}
 .profile-item {
-  padding: 14px 16px; border: 1px solid var(--border-light); border-radius: var(--radius-md);
+  flex-shrink: 0;
+  padding: 13px 15px; border: 1px solid var(--border-light); border-radius: var(--radius-md);
   background: var(--bg-primary); transition: border-color var(--transition-fast);
 }
 .profile-item.selected {
@@ -517,7 +561,7 @@ onMounted(fetchProviders)
 
 .profile-meta {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-light);
+  margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border-light);
 }
 .cap-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cap-pill {
@@ -526,9 +570,12 @@ onMounted(fetchProviders)
 }
 .cap-pill.ok { background: var(--success-subtle); color: var(--success); }
 .cap-pill.fail { background: var(--danger-subtle); color: var(--danger); }
+.cap-pill.pending { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted); }
 .profile-id { font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); }
 
 @media (max-width: 960px) {
   .providers-grid { grid-template-columns: 1fr; }
+  .list-slot { position: static; }
+  .list-card { position: static; max-height: 560px; }
 }
 </style>
