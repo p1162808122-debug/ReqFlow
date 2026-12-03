@@ -1,30 +1,53 @@
-import { ref, onUnmounted } from 'vue'
+import { ref, toValue, onUnmounted, type MaybeRefOrGetter } from 'vue'
 import type { SSEEvent } from '@/types'
 
-export function useSSE(taskId: string | null) {
+export function useSSE(taskId: MaybeRefOrGetter<string | null>) {
   const lastEvent = ref<SSEEvent | null>(null)
   const isConnected = ref(false)
   const error = ref<string | null>(null)
   let eventSource: EventSource | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let activeTaskId: string | null = null
 
-  function connect() {
-    if (!taskId) return
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+  }
+
+  function connect(overrideTaskId?: string | null) {
+    const resolvedTaskId = overrideTaskId !== undefined ? overrideTaskId : toValue(taskId)
+    if (!resolvedTaskId) return
+
+    // Reuse an existing active or scheduled stream for the same task
+    if (
+      activeTaskId === resolvedTaskId &&
+      (eventSource?.readyState === EventSource.CONNECTING ||
+        eventSource?.readyState === EventSource.OPEN ||
+        reconnectTimer !== null)
+    ) {
+      return
+    }
+
     disconnect()
+    activeTaskId = resolvedTaskId
 
-    const url = `/api/tasks/${taskId}/stream`
-    eventSource = new EventSource(url)
+    const url = `/api/tasks/${resolvedTaskId}/stream`
+    const source = new EventSource(url)
+    eventSource = source
     isConnected.value = true
     error.value = null
 
-    eventSource.onmessage = (e) => {
+    source.onmessage = (e) => {
+      if (eventSource !== source) return
       try {
         const parsed: SSEEvent = JSON.parse(e.data)
         lastEvent.value = parsed
         if (parsed.type === 'error') {
           error.value = parsed.message || 'Unknown error'
         }
-        if (parsed.type === 'done') {
+        if (parsed.type === 'done' || parsed.type === 'error') {
           disconnect()
         }
       } catch {
@@ -32,21 +55,30 @@ export function useSSE(taskId: string | null) {
       }
     }
 
-    eventSource.onerror = () => {
+    source.onerror = () => {
+      if (eventSource !== source) return
       isConnected.value = false
-      eventSource?.close()
-      // auto-reconnect after 3s
-      reconnectTimer = setTimeout(() => connect(), 3000)
+      source.close()
+      eventSource = null
+      clearReconnectTimer()
+      const targetId = activeTaskId
+      // auto-reconnect after 3s unless disconnected before firing
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null
+        if (targetId && activeTaskId === targetId) {
+          connect(targetId)
+        }
+      }, 3000)
     }
   }
 
   function disconnect() {
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer)
-      reconnectTimer = null
+    clearReconnectTimer()
+    activeTaskId = null
+    if (eventSource) {
+      eventSource.close()
+      eventSource = null
     }
-    eventSource?.close()
-    eventSource = null
     isConnected.value = false
   }
 

@@ -6,6 +6,7 @@ import { RefreshCw, FileText, BarChart3, Braces, Pause, Play, XCircle, Trash2 } 
 import { useTaskApi } from '@/composables/useTaskApi'
 import { useSSE } from '@/composables/useSSE'
 import { useTaskStore } from '@/stores/task'
+import type { TaskStatus } from '@/types'
 import TaskProgress from '@/components/TaskProgress.vue'
 import ReviewResult from '@/components/ReviewResult.vue'
 import PrdPreview from '@/components/PrdPreview.vue'
@@ -20,44 +21,79 @@ const router = useRouter()
 const { getTaskStatus, control, deleteTask } = useTaskApi()
 const store = useTaskStore()
 
+const ACTIVE_SSE_STATUSES = new Set<TaskStatus>(['running', 'pausing', 'resuming'])
+const TERMINAL_STATUSES = new Set<TaskStatus>(['completed', 'error', 'cancelled'])
+
+function isActiveSSEStatus(status: TaskStatus | null | undefined): boolean {
+  return Boolean(status && ACTIVE_SSE_STATUSES.has(status))
+}
+
+function isTerminalStatus(status: TaskStatus | null | undefined): boolean {
+  return Boolean(status && TERMINAL_STATUSES.has(status))
+}
+
 const taskId = computed(() => (route.params.id as string) || store.taskId || '')
 const loading = ref(false)
 const activeTab = ref('products')
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let activeQueries = 0
+let latestQuerySeq = 0
 
-const { lastEvent, connect: connectSSE, disconnect: disconnectSSE } = useSSE(taskId.value)
+const { lastEvent, connect: connectSSE, disconnect: disconnectSSE } = useSSE(taskId)
 
 onMounted(() => {
   if (taskId.value) {
     store.setTaskId(taskId.value)
     queryStatus()
     pollTimer = setInterval(() => {
-      if (!['completed', 'error', 'cancelled'].includes(store.taskStatus || '')) queryStatus()
+      if (!isTerminalStatus(store.taskStatus) && !loading.value) queryStatus()
     }, 2500)
   }
 })
 onUnmounted(() => { disconnectSSE(); if (pollTimer) clearInterval(pollTimer) })
 
 watch(lastEvent, (event) => {
-  if (event && (event.type === 'node_end' || event.type === 'done' || event.type === 'interrupt')) {
+  if (!event || isTerminalStatus(store.taskStatus)) return
+  if (event.type === 'node_end' || event.type === 'done' || event.type === 'interrupt' || event.type === 'error') {
+    if (event.type === 'done' || event.type === 'error') {
+      disconnectSSE()
+    }
     queryStatus()
   }
 })
 
-watch(() => route.params.id, (id) => {
-  if (id && typeof id === 'string') { store.setTaskId(id); queryStatus() }
+watch(() => route.params.id, (id, prevId) => {
+  if (id && typeof id === 'string' && id !== prevId) {
+    disconnectSSE()
+    lastEvent.value = null
+    store.setTaskId(id)
+    queryStatus()
+  }
 })
 
 async function queryStatus() {
   const id = taskId.value
   if (!id) return
+  const seq = ++latestQuerySeq
+  activeQueries += 1
   loading.value = true
   try {
     const data = await getTaskStatus(id)
+    if (id !== taskId.value || seq !== latestQuerySeq) return
     store.setStatusData(data)
-    if (data.status !== 'queued') connectSSE()
-  } catch { ElMessage.error('查询失败') }
-  finally { loading.value = false }
+    if (isActiveSSEStatus(data.status)) {
+      connectSSE()
+    } else {
+      disconnectSSE()
+    }
+  } catch {
+    if (id === taskId.value && seq === latestQuerySeq) {
+      ElMessage.error('查询失败')
+    }
+  } finally {
+    activeQueries = Math.max(0, activeQueries - 1)
+    loading.value = activeQueries > 0
+  }
 }
 
 function onFeedbackSubmitted() { queryStatus() }

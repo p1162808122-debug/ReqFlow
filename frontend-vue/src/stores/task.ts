@@ -8,6 +8,10 @@ export const useTaskStore = defineStore('task', () => {
   const statusData = ref<TaskStatusResponse | null>(null)
 
   function setTaskId(id: string) {
+    if (taskId.value !== id) {
+      statusData.value = null
+      taskStatus.value = null
+    }
     taskId.value = id
   }
 
