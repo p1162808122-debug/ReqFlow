@@ -60,11 +60,7 @@ def _dashscope_extra_body() -> dict | None:
 
 
 @lru_cache()
-def get_llm(temperature: float = 0.3) -> ChatOpenAI:
-    """获取默认 LLM 实例。"""
-    profile = _profile_or_none()
-    if profile:
-        return get_llm_for_profile(profile, temperature=temperature)
+def _get_default_llm(temperature: float = 0.3) -> ChatOpenAI:
     settings = get_settings()
     return ChatOpenAI(
         model=settings.openai_model_name,
@@ -75,6 +71,14 @@ def get_llm(temperature: float = 0.3) -> ChatOpenAI:
         max_retries=2,
         extra_body=_dashscope_extra_body(),
     )
+
+
+def get_llm(temperature: float = 0.3) -> ChatOpenAI:
+    """获取当前任务绑定的或默认的 LLM 实例。"""
+    profile = _profile_or_none()
+    if profile:
+        return get_llm_for_profile(profile, temperature=temperature)
+    return _get_default_llm(temperature)
 
 
 def get_creative_llm() -> ChatOpenAI:
