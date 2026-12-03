@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
@@ -118,3 +119,115 @@ def test_provider_text_probe_error_does_not_echo_provider_exception(monkeypatch)
 
     assert error.value.status_code == 502
     assert "test-secret" not in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_list_provider_models_extracts_unique_ids(monkeypatch):
+    captured = {}
+
+    class _FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "data": [
+                    {"id": "workbuddy/deepseek-v4.1-flash"},
+                    {"id": "deepseek-chat"},
+                    {"id": "deepseek-chat"},
+                    {"id": ""},
+                ]
+            }
+
+    class _FakeClient:
+        def __init__(self, *, timeout):
+            captured["timeout"] = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def get(self, url, *, headers):
+            captured["url"] = url
+            captured["headers"] = headers
+            return _FakeResponse()
+
+    monkeypatch.setattr(routes_provider.httpx, "AsyncClient", _FakeClient)
+
+    result = await routes_provider.list_provider_models(
+        routes_provider.ProviderModelsRequest(
+            base_url="http://127.0.0.1:3425/v1/",
+            api_key="test-secret",
+        )
+    )
+
+    assert captured["url"] == "http://127.0.0.1:3425/v1/models"
+    assert captured["headers"] == {"Authorization": "Bearer test-secret"}
+    assert result == {
+        "base_url": "http://127.0.0.1:3425/v1",
+        "models": ["workbuddy/deepseek-v4.1-flash", "deepseek-chat"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_list_provider_models_rejects_invalid_scheme_or_leaked_secret(monkeypatch):
+    with pytest.raises(HTTPException) as scheme_error:
+        await routes_provider.list_provider_models(
+            routes_provider.ProviderModelsRequest(
+                base_url="ftp://example.com/v1",
+                api_key="test-secret",
+            )
+        )
+    assert scheme_error.value.status_code == 400
+
+    class _ErrorClient:
+        def __init__(self, *, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def get(self, _url, *, headers):
+            raise httpx.ConnectError("connection failed for test-secret")
+
+    monkeypatch.setattr(routes_provider.httpx, "AsyncClient", _ErrorClient)
+
+    with pytest.raises(HTTPException) as network_error:
+        await routes_provider.list_provider_models(
+            routes_provider.ProviderModelsRequest(
+                base_url="https://api.deepseek.com",
+                api_key="test-secret",
+            )
+        )
+
+    assert network_error.value.status_code == 502
+    assert "test-secret" not in network_error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_list_provider_models_can_reuse_saved_profile(monkeypatch):
+    monkeypatch.setattr(
+        routes_provider.repo_provider,
+        "get_profile",
+        AsyncMock(return_value={
+            "profile_id": "prof-1",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "stored-secret",
+        }),
+    )
+    fetch_mock = AsyncMock(return_value=["deepseek-chat", "deepseek-reasoner"])
+    monkeypatch.setattr(routes_provider, "_fetch_models_list", fetch_mock)
+
+    result = await routes_provider.list_provider_models(
+        routes_provider.ProviderModelsRequest(profile_id="prof-1")
+    )
+
+    fetch_mock.assert_awaited_once_with("https://api.deepseek.com/models", "stored-secret")
+    assert result == {
+        "base_url": "https://api.deepseek.com",
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+    }

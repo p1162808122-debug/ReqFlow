@@ -9,6 +9,8 @@ import type {
   ProviderProfile,
   ProviderPayload,
   ProviderTestResponse,
+  ProviderModelsPayload,
+  ProviderModelsResponse,
   ChatMessage,
 } from '@/types'
 
@@ -36,6 +38,11 @@ export function useTaskApi() {
 
   async function testProvider(payload: ProviderPayload): Promise<ProviderTestResponse> {
     const { data } = await api.post<ProviderTestResponse>('/providers/test', payload)
+    return data
+  }
+
+  async function fetchProviderModels(payload: ProviderModelsPayload): Promise<ProviderModelsResponse> {
+    const { data } = await api.post<ProviderModelsResponse>('/providers/models', payload)
     return data
   }
 
@@ -122,6 +129,7 @@ export function useTaskApi() {
     deleteTask,
     listProviders,
     testProvider,
+    fetchProviderModels,
     createProvider,
     deleteProvider,
     listMessages,

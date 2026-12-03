@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Check, Cpu, KeyRound, PlugZap, RefreshCw, Server, Trash2, X } from '@lucide/vue'
@@ -29,21 +29,33 @@ const CAPABILITY_LABELS: Array<{ key: 'text_generation' | 'structured_output' | 
 
 const router = useRouter()
 const store = useTaskStore()
-const { listProviders, testProvider, createProvider, deleteProvider } = useTaskApi()
+const { listProviders, testProvider, fetchProviderModels, createProvider, deleteProvider } = useTaskApi()
 
 const providers = ref<ProviderProfile[]>([])
 const loading = ref(false)
+const fetchingModels = ref(false)
 const testing = ref(false)
 const saving = ref(false)
 const deletingId = ref<string | null>(null)
 const activePreset = ref<string>('openai_compatible')
 const lastTestResult = ref<ProviderTestResponse | null>(null)
+const availableModels = ref<string[]>([])
+const manualModelInput = ref(false)
+const fetchedForUrl = ref('')
 
 const form = ref<ProviderPayload>({
   provider: 'openai_compatible',
   base_url: '',
   model: '',
   api_key: '',
+})
+
+watch(() => form.value.base_url, (nextUrl) => {
+  if (fetchedForUrl.value && nextUrl.trim().replace(/\/+$/, '') !== fetchedForUrl.value) {
+    availableModels.value = []
+    manualModelInput.value = false
+    fetchedForUrl.value = ''
+  }
 })
 
 function applyPreset(preset: ProviderPreset) {
@@ -57,7 +69,38 @@ function applyPreset(preset: ProviderPreset) {
     if (form.value.base_url === prevPreset.baseUrl) form.value.base_url = ''
     if (form.value.model === prevPreset.model) form.value.model = ''
   }
+  availableModels.value = []
+  manualModelInput.value = false
+  fetchedForUrl.value = ''
   lastTestResult.value = null
+}
+
+async function handleFetchModels() {
+  const baseUrl = form.value.base_url.trim()
+  const apiKey = form.value.api_key.trim()
+  if (!apiKey || !baseUrl) {
+    ElMessage.warning('请先填写 API Key 和 Base URL，再获取模型列表')
+    return
+  }
+  fetchingModels.value = true
+  try {
+    const result = await fetchProviderModels({ base_url: baseUrl, api_key: apiKey })
+    availableModels.value = result.models || []
+    fetchedForUrl.value = result.base_url
+    manualModelInput.value = false
+    if (!availableModels.value.length) {
+      ElMessage.info('该地址未返回可用模型列表，请手动输入模型名称')
+      return
+    }
+    if (!form.value.model.trim()) {
+      form.value.model = availableModels.value[0]
+    }
+    ElMessage.success(`已获取 ${availableModels.value.length} 个可用模型`)
+  } catch (error: any) {
+    ElMessage.warning(error?.response?.data?.detail || '获取模型列表失败，你仍可手动输入模型名称')
+  } finally {
+    fetchingModels.value = false
+  }
 }
 
 function normalizedPayload(): ProviderPayload | null {
@@ -216,11 +259,46 @@ onMounted(fetchProviders)
         </div>
 
         <div class="field-group">
-          <label class="field-label">模型名称（Model ID）</label>
-          <el-input
-            v-model="form.model"
-            placeholder="例如 gpt-4o、hy4-flash、deepseek-chat"
-          />
+          <div class="field-label-row">
+            <label class="field-label">模型名称（Model ID）</label>
+            <div v-if="availableModels.length" class="model-hint-actions">
+              <span class="model-count">共 {{ availableModels.length }} 个</span>
+              <button
+                type="button"
+                class="toggle-mode-btn"
+                @click="manualModelInput = !manualModelInput"
+              >
+                {{ manualModelInput ? '从列表选择' : '改用手动输入' }}
+              </button>
+            </div>
+          </div>
+          <div class="model-input-row">
+            <el-select
+              v-if="availableModels.length && !manualModelInput"
+              v-model="form.model"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="搜索并选择模型，或直接输入名称"
+              class="model-select"
+            >
+              <el-option v-for="modelId in availableModels" :key="modelId" :label="modelId" :value="modelId" />
+            </el-select>
+            <el-input
+              v-else
+              v-model="form.model"
+              placeholder="例如 gpt-4o、hy4-flash、deepseek-chat"
+            />
+            <el-button
+              class="btn-secondary fetch-btn"
+              :loading="fetchingModels"
+              :disabled="saving || testing"
+              @click="handleFetchModels"
+            >
+              获取模型
+            </el-button>
+          </div>
         </div>
 
         <div class="form-actions">
@@ -374,7 +452,19 @@ onMounted(fetchProviders)
 .preset-btn.active { background: var(--accent-subtle); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
 .field-group { margin-top: 13px; }
+.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.field-label-row .field-label { margin-bottom: 0; }
 .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.model-hint-actions { display: flex; align-items: center; gap: 8px; }
+.model-count { font-size: 11px; color: var(--text-muted); }
+.toggle-mode-btn {
+  border: 0; padding: 0; background: transparent;
+  color: var(--accent); font-size: 11px; font-weight: 500; cursor: pointer;
+}
+.toggle-mode-btn:hover { text-decoration: underline; }
+.model-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.model-select { width: 100%; }
+.fetch-btn { height: 32px; padding: 0 11px; font-size: 12px; }
 
 .form-actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; margin-top: 18px; }
 .save-btn { height: 34px; font-weight: 600; font-size: 12px; border-radius: 8px; }

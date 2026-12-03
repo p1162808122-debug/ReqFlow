@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage
@@ -18,6 +19,65 @@ class ProviderRequest(BaseModel):
     base_url: str = Field("https://api.deepseek.com", min_length=1)
     model: str = Field("deepseek-chat", min_length=1)
     api_key: str = Field(..., min_length=1)
+
+
+class ProviderModelsRequest(BaseModel):
+    base_url: str = Field("", max_length=500)
+    api_key: str = ""
+    profile_id: str | None = None
+
+
+def _normalize_models_url(base_url: str) -> tuple[str, str]:
+    cleaned = base_url.strip().rstrip("/")
+    if not cleaned.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Base URL must start with http:// or https://")
+    models_url = cleaned if cleaned.endswith("/models") else f"{cleaned}/models"
+    return cleaned, models_url
+
+
+def _extract_model_ids(payload: object) -> list[str]:
+    raw_items = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(raw_items, list):
+        return []
+    seen: set[str] = set()
+    models: list[str] = []
+    for item in raw_items:
+        model_id = item.get("id") if isinstance(item, dict) else item
+        if isinstance(model_id, str):
+            trimmed = model_id.strip()
+            if trimmed and trimmed not in seen:
+                seen.add(trimmed)
+                models.append(trimmed)
+    return models
+
+
+async def _fetch_models_list(models_url: str, api_key: str) -> list[str]:
+    headers = {"Authorization": f"Bearer {api_key}"}
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(models_url, headers=headers)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to query provider models ({type(exc).__name__})",
+        ) from exc
+
+    if response.status_code in {401, 403}:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Provider rejected credentials (HTTP {response.status_code})",
+        )
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Provider models endpoint unavailable (HTTP {response.status_code})",
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Provider returned invalid JSON for models list") from exc
+
+    return _extract_model_ids(payload)
 
 
 class _StructuredProbe(BaseModel):
@@ -89,6 +149,28 @@ def _probe_sync(req: ProviderRequest) -> dict:
 
 async def _probe(req: ProviderRequest) -> dict:
     return await asyncio.to_thread(_probe_sync, req)
+
+
+@router.post("/models")
+async def list_provider_models(req: ProviderModelsRequest):
+    base_url = req.base_url.strip()
+    api_key = req.api_key.strip()
+    if req.profile_id:
+        profile = await repo_provider.get_profile(req.profile_id)
+        if profile is None:
+            raise HTTPException(status_code=404, detail="Provider profile not found")
+        if not base_url:
+            base_url = str(profile["base_url"])
+        if not api_key:
+            api_key = str(profile["api_key"])
+    if not base_url:
+        raise HTTPException(status_code=400, detail="Base URL is required")
+    if not api_key:
+        raise HTTPException(status_code=400, detail="API key is required")
+
+    normalized_base, models_url = _normalize_models_url(base_url)
+    models = await _fetch_models_list(models_url, api_key)
+    return {"base_url": normalized_base, "models": models}
 
 
 @router.post("/test")

@@ -173,6 +173,17 @@ export interface ProviderTestResponse {
   capabilities: Record<string, boolean>
   probe_errors: Record<string, string>
 }
+
+export interface ProviderModelsPayload {
+  base_url?: string
+  api_key?: string
+  profile_id?: string | null
+}
+
+export interface ProviderModelsResponse {
+  base_url: string
+  models: string[]
+}
 export interface ChatMessage { message_id: string; task_id: string; role: 'user' | 'assistant' | 'system'; content: string; source: string; context_refs: string[]; created_at: string }
 
 export interface CreateTaskResponse {
