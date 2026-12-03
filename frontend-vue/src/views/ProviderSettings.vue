@@ -19,7 +19,6 @@ const PRESETS: ProviderPreset[] = [
   { key: 'openai_compatible', label: 'OpenAI 兼容（通用）', provider: 'openai_compatible', baseUrl: '', model: '' },
   { key: 'deepseek', label: 'DeepSeek', provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
   { key: 'tokenhub', label: '腾讯混元 (TokenHub)', provider: 'tokenhub', baseUrl: 'https://tokenhub.tencentmaas.com/v1', model: 'hy4-flash' },
-  { key: 'dashscope', label: '阿里云百炼 (DashScope)', provider: 'dashscope', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-max' },
 ]
 
 const CAPABILITY_LABELS: Array<{ key: 'text_generation' | 'structured_output' | 'tool_calling'; label: string }> = [
