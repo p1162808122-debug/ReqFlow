@@ -149,7 +149,30 @@ export interface CreateTaskRequest {
   provider_profile_id?: string | null
 }
 
-export interface ProviderProfile { profile_id: string; provider: string; base_url: string; model: string; capabilities: Record<string, boolean> }
+export interface ProviderProfile {
+  profile_id: string
+  provider: string
+  base_url: string
+  model: string
+  capabilities: Record<string, boolean>
+  created_at?: string
+  last_tested_at?: string | null
+}
+
+export interface ProviderPayload {
+  provider: string
+  base_url: string
+  model: string
+  api_key: string
+}
+
+export interface ProviderTestResponse {
+  provider: string
+  base_url: string
+  model: string
+  capabilities: Record<string, boolean>
+  probe_errors: Record<string, string>
+}
 export interface ChatMessage { message_id: string; task_id: string; role: 'user' | 'assistant' | 'system'; content: string; source: string; context_refs: string[]; created_at: string }
 
 export interface CreateTaskResponse {

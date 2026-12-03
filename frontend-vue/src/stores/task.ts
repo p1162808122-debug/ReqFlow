@@ -6,6 +6,8 @@ export const useTaskStore = defineStore('task', () => {
   const taskId = ref<string | null>(null)
   const taskStatus = ref<TaskStatus | null>(null)
   const statusData = ref<TaskStatusResponse | null>(null)
+  const draftUserInput = ref('')
+  const selectedProviderId = ref<string | null>(null)
 
   function setTaskId(id: string) {
     if (taskId.value !== id) {
@@ -24,5 +26,19 @@ export const useTaskStore = defineStore('task', () => {
     taskStatus.value = data.status
   }
 
-  return { taskId, taskStatus, statusData, setTaskId, setTaskStatus, setStatusData }
+  function setSelectedProviderId(id: string | null) {
+    selectedProviderId.value = id
+  }
+
+  return {
+    taskId,
+    taskStatus,
+    statusData,
+    draftUserInput,
+    selectedProviderId,
+    setTaskId,
+    setTaskStatus,
+    setStatusData,
+    setSelectedProviderId,
+  }
 })

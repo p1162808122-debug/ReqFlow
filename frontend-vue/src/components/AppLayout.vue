@@ -12,6 +12,7 @@ const pageTitles: Record<string, string> = {
   dashboard: '仪表盘',
   create: '创建任务',
   history: '历史任务',
+  providers: '模型配置',
   detail: '任务详情',
 }
 
@@ -20,13 +21,11 @@ const currentTitle = computed(() => {
   return pageTitles[name] || name
 })
 
+const NAV_ROUTES = new Set(['dashboard', 'create', 'history', 'providers'])
+
 function navigate(name: string) {
-  if (name === 'create') {
-    router.push({ name: 'create' })
-  } else if (name === 'history') {
-    router.push({ name: 'history' })
-  } else if (name === 'dashboard') {
-    router.push({ name: 'dashboard' })
+  if (NAV_ROUTES.has(name)) {
+    router.push({ name })
   }
 }
 </script>

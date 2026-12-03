@@ -1,54 +1,42 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, BookOpen, Check, FileText, GraduationCap, LayoutDashboard, Send, ShieldCheck, ShoppingBag, Sparkles, Users } from '@lucide/vue'
+import { ArrowRight, BookOpen, Check, Cpu, FileText, GraduationCap, LayoutDashboard, Send, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Users } from '@lucide/vue'
 import { useTaskApi } from '@/composables/useTaskApi'
 import { useTaskStore } from '@/stores/task'
 import type { ProviderProfile } from '@/types'
 
 const router = useRouter()
-const { createTask, listProviders, createProvider } = useTaskApi()
+const { createTask, listProviders } = useTaskApi()
 const store = useTaskStore()
 
-const userInput = ref('')
+const userInput = computed({
+  get: () => store.draftUserInput,
+  set: (value: string) => {
+    store.draftUserInput = value
+  },
+})
+const selectedProvider = computed({
+  get: () => store.selectedProviderId,
+  set: (value: string | null) => {
+    store.setSelectedProviderId(value)
+  },
+})
 const submitting = ref(false)
 const providers = ref<ProviderProfile[]>([])
-const selectedProvider = ref<string | null>(null)
-const providerForm = ref({
-  provider: 'deepseek',
-  base_url: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
-  api_key: '',
-})
-const providerTesting = ref(false)
 
 onMounted(async () => {
   try {
     providers.value = await listProviders()
-    selectedProvider.value = providers.value[0]?.profile_id || null
+    const hasSelected = providers.value.some((item) => item.profile_id === store.selectedProviderId)
+    if (!hasSelected) {
+      store.setSelectedProviderId(providers.value[0]?.profile_id || null)
+    }
   } catch {
     ElMessage.error('读取模型配置失败，请检查后端服务')
   }
 })
-
-async function saveProvider() {
-  providerTesting.value = true
-  try {
-    const saved = await createProvider(providerForm.value)
-    providers.value.unshift(saved)
-    selectedProvider.value = saved.profile_id
-    providerForm.value.api_key = ''
-    const checks = saved.capabilities || {}
-    const requiredChecks = ['text_generation', 'structured_output', 'tool_calling']
-    const passed = requiredChecks.filter((key) => checks[key]).length
-    ElMessage.success(`模型能力验证通过 ${passed}/3，配置已保存`)
-  } catch (error: any) {
-    ElMessage.error(error?.response?.data?.detail || '模型连接失败')
-  } finally {
-    providerTesting.value = false
-  }
-}
 
 const templates = [
   { label: '用户登录系统', category: '认证与安全', icon: ShieldCheck, tone: 'blue', text: '设计一个用户认证系统，支持邮箱注册登录、JWT 令牌认证、密码加密存储、密码重置功能，需要提供完整的 RESTful API，高并发支持。' },
@@ -66,6 +54,7 @@ async function handleSubmit() {
   submitting.value = true
   try {
     const resp = await createTask(userInput.value.trim(), selectedProvider.value)
+    store.draftUserInput = ''
     store.setTaskId(resp.task_id)
     store.setTaskStatus('queued')
     ElMessage.success('任务已创建，正在启动协作流程')
@@ -86,18 +75,6 @@ async function handleSubmit() {
         <h1>创建任务</h1>
         <p>描述你的业务需求，AI 智能体团队将自动完成全流程交付</p>
       </div>
-
-      <aside class="provider-card card">
-        <div class="workflow-title">DeepSeek 模型配置</div>
-        <p class="workflow-desc">API Key 仅用于本地任务调用，不会写入任务快照。</p>
-        <el-input v-model="providerForm.api_key" type="password" show-password placeholder="DeepSeek API Key" />
-        <el-input v-model="providerForm.base_url" placeholder="Base URL" class="provider-input" />
-        <el-input v-model="providerForm.model" placeholder="模型名称" class="provider-input" />
-        <el-button :loading="providerTesting" class="provider-btn" @click="saveProvider">验证能力并保存</el-button>
-        <el-select v-if="providers.length" v-model="selectedProvider" placeholder="选择任务模型" class="provider-select">
-          <el-option v-for="item in providers" :key="item.profile_id" :label="`${item.provider} / ${item.model}`" :value="item.profile_id" />
-        </el-select>
-      </aside>
     </div>
 
     <div class="composer-grid">
@@ -117,6 +94,30 @@ async function handleSubmit() {
           class="custom-textarea"
           :disabled="submitting"
         />
+        <div class="model-bar">
+          <div class="model-bar-left">
+            <span class="model-label"><Cpu :size="14" /> 任务模型</span>
+            <el-select
+              v-if="providers.length"
+              v-model="selectedProvider"
+              placeholder="选择任务模型"
+              class="model-select"
+              :disabled="submitting"
+            >
+              <el-option
+                v-for="item in providers"
+                :key="item.profile_id"
+                :label="`${item.provider} / ${item.model}`"
+                :value="item.profile_id"
+              />
+            </el-select>
+            <span v-else class="model-fallback">暂未配置模型，将使用系统默认模型</span>
+          </div>
+          <button type="button" class="model-manage-btn" @click="router.push({ name: 'providers' })">
+            <SlidersHorizontal :size="13" />
+            {{ providers.length ? '管理模型' : '去配置模型' }}
+          </button>
+        </div>
         <div class="input-footer">
           <span class="char-count">{{ userInput.length }} 字 · 建议 50 字以上</span>
           <el-button class="submit-btn" :loading="submitting" :disabled="!userInput.trim()" @click="handleSubmit">
@@ -227,9 +228,27 @@ async function handleSubmit() {
 .step-index { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: var(--accent); background: var(--accent-subtle); font-size: 11px; font-weight: 700; }
 .workflow-step > svg { color: var(--success); }
 .workflow-tip { display: flex; gap: 7px; margin-top: 17px; padding: 11px; border-radius: 10px; background: rgba(255,255,255,.72); color: var(--text-muted); font-size: 11px; line-height: 1.55; }
-.provider-card { padding: 18px; }
-.provider-input, .provider-select { margin-top: 8px; width: 100%; }
-.provider-btn { width: 100%; margin-top: 10px; }
+.model-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 12px;
+  background: var(--bg-primary); border: 1px solid var(--border-light); border-radius: 10px;
+}
+.model-bar-left {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; flex-wrap: wrap;
+}
+.model-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap;
+}
+.model-select { flex: 1; min-width: 210px; max-width: 360px; }
+.model-fallback { font-size: 12px; color: var(--text-muted); }
+.model-manage-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--accent); font-size: 12px; font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: all var(--transition-fast);
+}
+.model-manage-btn:hover { background: var(--accent-subtle); border-color: var(--accent); }
 
 /* ── Templates ───────────────────────────── */
 .section-head { margin-bottom: 12px; }

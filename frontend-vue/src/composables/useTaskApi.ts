@@ -7,6 +7,8 @@ import type {
   TaskResult,
   TaskListItem,
   ProviderProfile,
+  ProviderPayload,
+  ProviderTestResponse,
   ChatMessage,
 } from '@/types'
 
@@ -32,13 +34,18 @@ export function useTaskApi() {
     return data
   }
 
-  async function testProvider(payload: Record<string, string>) {
-    const { data } = await api.post('/providers/test', payload)
+  async function testProvider(payload: ProviderPayload): Promise<ProviderTestResponse> {
+    const { data } = await api.post<ProviderTestResponse>('/providers/test', payload)
     return data
   }
 
-  async function createProvider(payload: Record<string, string>): Promise<ProviderProfile> {
+  async function createProvider(payload: ProviderPayload): Promise<ProviderProfile> {
     const { data } = await api.post<ProviderProfile>('/providers', payload)
+    return data
+  }
+
+  async function deleteProvider(profileId: string): Promise<{ profile_id: string; deleted: boolean }> {
+    const { data } = await api.delete<{ profile_id: string; deleted: boolean }>(`/providers/${profileId}`)
     return data
   }
 
@@ -116,6 +123,7 @@ export function useTaskApi() {
     listProviders,
     testProvider,
     createProvider,
+    deleteProvider,
     listMessages,
     chat,
     steer,

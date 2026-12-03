@@ -19,6 +19,11 @@ const router = createRouter({
       component: () => import('@/views/TaskHistory.vue'),
     },
     {
+      path: '/providers',
+      name: 'providers',
+      component: () => import('@/views/ProviderSettings.vue'),
+    },
+    {
       path: '/task/:id',
       name: 'detail',
       component: () => import('@/views/TaskDetail.vue'),
