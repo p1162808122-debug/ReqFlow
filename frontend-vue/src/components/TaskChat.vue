@@ -1,18 +1,51 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useTaskApi } from '@/composables/useTaskApi'
-import type { ChatMessage } from '@/types'
+import type { ChatMessage, TaskStatus } from '@/types'
 
-const props = defineProps<{ taskId: string }>()
+const props = defineProps<{
+  taskId: string
+  taskStatus?: TaskStatus | null
+}>()
 const { listMessages, chat, steer } = useTaskApi()
 const messages = ref<ChatMessage[]>([])
 const input = ref('')
 const loading = ref(false)
 const inserting = ref(false)
-onMounted(async () => { messages.value = await listMessages(props.taskId) })
+
+const canSteer = computed(() => {
+  return !props.taskStatus || !['completed', 'error', 'cancelled'].includes(props.taskStatus)
+})
+
+async function loadMessages(id: string) {
+  if (!id) {
+    messages.value = []
+    return
+  }
+  try {
+    const data = await listMessages(id)
+    if (props.taskId === id) {
+      messages.value = data
+    }
+  } catch {
+    if (props.taskId === id) {
+      messages.value = []
+    }
+  }
+}
+
+onMounted(() => { loadMessages(props.taskId) })
+watch(() => props.taskId, (id, prevId) => {
+  if (id && id !== prevId) {
+    input.value = ''
+    loadMessages(id)
+  }
+})
+
 async function send(insert = false) {
   if (!input.value.trim()) return
+  if (insert && !canSteer.value) return
   const text = input.value.trim(); input.value = ''
   if (insert) { inserting.value = true; try { await steer(props.taskId, text); messages.value = await listMessages(props.taskId); ElMessage.success('已加入任务指令队列') } catch { ElMessage.error('插入任务失败') } finally { inserting.value = false }; return }
   loading.value = true
@@ -23,8 +56,8 @@ async function send(insert = false) {
   <section class="task-chat card">
     <div class="chat-title"><strong>任务 Chat</strong><span>沿用当前任务模型</span></div>
     <div class="chat-messages"><div v-for="item in messages" :key="item.message_id" :class="['chat-message', item.role]"><b>{{ item.role === 'user' ? '你' : 'DeepSeek' }}</b><p>{{ item.content }}</p><small v-if="item.role === 'assistant' && item.context_refs?.some(ref => ref.startsWith('memory:'))">引用：{{ item.context_refs.filter(ref => ref.startsWith('memory:')).join('、') }}</small></div><div v-if="!messages.length" class="chat-empty">询问当前 PRD、技术设计或评审结果</div></div>
-    <textarea v-model="input" rows="3" placeholder="继续追问，或输入要插入任务的新要求..." @keydown.ctrl.enter="send()" />
-    <div class="chat-actions"><el-button :loading="loading" :disabled="!input.trim()" @click="send()">发送</el-button><el-button :loading="inserting" :disabled="!input.trim()" type="primary" @click="send(true)">插入当前任务</el-button></div>
+    <textarea v-model="input" rows="3" :placeholder="canSteer ? '继续追问，或输入要插入任务的新要求...' : '针对当前结果继续提问...'" @keydown.ctrl.enter="send()" />
+    <div class="chat-actions"><el-button :loading="loading" :disabled="!input.trim()" @click="send()">发送</el-button><el-button :loading="inserting" :disabled="!canSteer || !input.trim()" :title="canSteer ? '将当前要求插入正在执行或等待中的任务' : '任务已结束，不支持插入新要求'" type="primary" @click="send(true)">插入当前任务</el-button></div>
   </section>
 </template>
 <style scoped>

@@ -6,7 +6,7 @@ import { RefreshCw, FileText, BarChart3, Braces, Pause, Play, XCircle, Trash2 } 
 import { useTaskApi } from '@/composables/useTaskApi'
 import { useSSE } from '@/composables/useSSE'
 import { useTaskStore } from '@/stores/task'
-import type { TaskStatus } from '@/types'
+import type { SteerHistoryItem, TaskStatus } from '@/types'
 import TaskProgress from '@/components/TaskProgress.vue'
 import ReviewResult from '@/components/ReviewResult.vue'
 import PrdPreview from '@/components/PrdPreview.vue'
@@ -122,6 +122,32 @@ const needsApproval = computed(() =>
   store.statusData?.current_node === 'reviewer' &&
   !!store.statusData?.review_result,
 )
+
+function formatSteerStatus(item: SteerHistoryItem): string {
+  if (item.artifact_changed === true) {
+    return `产物已变化：${(item.changed_areas || []).join('、')}`
+  }
+  if (item.artifact_changed === false) {
+    return '未检测到产物变化'
+  }
+  if (store.taskStatus === 'error' || store.taskStatus === 'cancelled') {
+    return '任务已终止，未完成产物验证'
+  }
+  if (store.taskStatus === 'completed') {
+    return '已完成，未记录产物变更'
+  }
+  return '已应用，等待产物验证'
+}
+
+const productEmptyText = computed(() => {
+  if (store.taskStatus === 'error' || store.taskStatus === 'cancelled') {
+    return '任务已终止，未生成交付产物'
+  }
+  if (store.taskStatus === 'paused') {
+    return '任务已暂停，暂无交付产物'
+  }
+  return '产物生成中...'
+})
 </script>
 
 <template>
@@ -147,7 +173,7 @@ const needsApproval = computed(() =>
         <div class="steer-history-title">已应用的任务插入</div>
         <div v-for="item in store.statusData.steer_history" :key="String(item.instruction_id)" class="steer-history-row">
           <span>{{ item.content }}</span>
-          <small>{{ item.target_node }} → {{ item.reentered_node }} · {{ item.artifact_changed === true ? `产物已变化：${(item.changed_areas || []).join('、')}` : item.artifact_changed === false ? '未检测到产物变化' : '已应用，等待产物验证' }}</small>
+          <small>{{ item.target_node }} → {{ item.reentered_node }} · {{ formatSteerStatus(item) }}</small>
         </div>
       </div>
       <div v-if="store.taskStatus === 'error' && store.statusData.error_message" class="error-panel">
@@ -161,7 +187,7 @@ const needsApproval = computed(() =>
         <el-button v-if="!['completed','error','cancelled'].includes(store.taskStatus || '')" type="danger" plain @click="controlTask('cancel')"><XCircle :size="14" />取消</el-button>
         <el-button v-if="!['running','queued','pausing','resuming'].includes(store.taskStatus || '')" type="danger" plain @click="removeCurrentTask"><Trash2 :size="14" />删除</el-button>
       </div>
-      <TaskChat :task-id="taskId" />
+      <TaskChat :task-id="taskId" :task-status="store.taskStatus" />
 
       <ClarificationPanel
         v-if="needsClarification"
@@ -194,7 +220,7 @@ const needsApproval = computed(() =>
         <PrdPreview v-if="store.statusData.prd_doc" :prd="store.statusData.prd_doc" />
         <TechDesignPreview v-if="store.statusData.technical_design" :design="store.statusData.technical_design" />
         <DeliverableView v-if="store.taskStatus === 'completed'" :task-id="taskId" />
-        <div v-if="!hasProducts && store.taskStatus !== 'completed'" class="empty-block">产物生成中...</div>
+        <div v-if="!hasProducts && store.taskStatus !== 'completed'" class="empty-block">{{ productEmptyText }}</div>
       </div>
 
       <div v-if="activeTab === 'review'">
