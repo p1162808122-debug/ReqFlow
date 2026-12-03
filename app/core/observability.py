@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -9,6 +10,55 @@ from typing import Any
 from langgraph.errors import GraphBubbleUp
 
 from app.core.logger import logger
+
+_active_progress_lock = threading.Lock()
+_active_task_progress: dict[str, dict[str, Any]] = {}
+
+
+def begin_task_progress(task_id: str, *, current_node: str = "", reflow_count: int = 0) -> None:
+    """Register an active background task so node wrappers can report live progress."""
+    if not task_id:
+        return
+    with _active_progress_lock:
+        _active_task_progress[task_id] = {
+            "current_node": current_node,
+            "reflow_count": int(reflow_count or 0),
+        }
+
+
+def update_task_progress(
+    task_id: str,
+    *,
+    current_node: str,
+    reflow_count: int | None = None,
+) -> None:
+    """Update live node progress for a registered active task."""
+    if not task_id or not current_node:
+        return
+    with _active_progress_lock:
+        entry = _active_task_progress.get(task_id)
+        if entry is None:
+            return
+        entry["current_node"] = current_node
+        if reflow_count is not None:
+            entry["reflow_count"] = int(reflow_count)
+
+
+def get_task_progress(task_id: str) -> dict[str, Any] | None:
+    """Return a copy of the live progress for an active task, or None if inactive."""
+    if not task_id:
+        return None
+    with _active_progress_lock:
+        entry = _active_task_progress.get(task_id)
+        return dict(entry) if entry is not None else None
+
+
+def clear_task_progress(task_id: str) -> None:
+    """Remove live progress state after a background job finishes persisting its state."""
+    if not task_id:
+        return
+    with _active_progress_lock:
+        _active_task_progress.pop(task_id, None)
 
 
 def utc_now_iso() -> str:
@@ -21,6 +71,11 @@ def trace_node(node_name: str, llm_calls: int = 1):
     def decorator(func: Callable[[dict], dict]):
         def wrapper(state: dict) -> dict:
             started = time.perf_counter()
+            task_id = state.get("task_id", "") if isinstance(state, dict) else ""
+            if task_id:
+                raw_reflow = state.get("reflow_count")
+                reflow_count = raw_reflow if isinstance(raw_reflow, int) else None
+                update_task_progress(task_id, current_node=node_name, reflow_count=reflow_count)
             try:
                 result = func(state)
             except GraphBubbleUp:
@@ -35,6 +90,11 @@ def trace_node(node_name: str, llm_calls: int = 1):
             duration = time.perf_counter() - started
             if not isinstance(result, dict):
                 return result
+
+            if task_id:
+                result_reflow = result.get("reflow_count")
+                if isinstance(result_reflow, int):
+                    update_task_progress(task_id, current_node=node_name, reflow_count=result_reflow)
 
             metadata = dict(state.get("metadata") or {})
             metadata.update(result.get("metadata") or {})

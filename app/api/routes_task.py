@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.core.config import get_settings
 from app.core.logger import logger
-from app.core.observability import extract_metrics, merge_task_metric
+from app.core.observability import extract_metrics, get_task_progress, merge_task_metric
 from app.core.task_queue import enqueue_resume, enqueue_start, make_config
 from app.graph.builder import get_graph
 from app.graph.checkpoints import has_checkpoint, get_checkpointer
@@ -140,21 +140,37 @@ async def get_task_status(task_id: str):
         logger.warning(f"Could not read graph checkpoint for task {task_id}: {exc}")
 
     if task["status"] in {"waiting_human", "running", "queued"}:
+        existing_metrics = extract_metrics(state_snapshot)
+        expected_coverage = 1.0 if state_snapshot else 0.0
+        metrics_changed = (
+            existing_metrics.get("checkpoint_recovered") != checkpoint_seen
+            or existing_metrics.get("state_persistence_coverage") != expected_coverage
+        )
         state_snapshot = merge_task_metric(
             state_snapshot,
             checkpoint_recovered=checkpoint_seen,
-            state_persistence_coverage=1.0 if state_snapshot else 0.0,
+            state_persistence_coverage=expected_coverage,
         )
-        await repo_task.update_task(task_id, state_snapshot=state_snapshot)
+        if metrics_changed and task["status"] != "running":
+            await repo_task.update_task(task_id, state_snapshot=state_snapshot)
 
     effective_node = task["current_node"]
+    effective_reflow_count = task["reflow_count"]
+    if task["status"] in {"running", "pausing", "resuming"}:
+        live_progress = get_task_progress(task_id)
+        if live_progress:
+            if live_progress.get("current_node"):
+                effective_node = live_progress["current_node"]
+            live_reflow = live_progress.get("reflow_count")
+            if isinstance(live_reflow, int) and not isinstance(live_reflow, bool):
+                effective_reflow_count = max(effective_reflow_count, live_reflow)
     if task["status"] == "waiting_human" and _is_clarification_interrupt(interrupt_info):
         effective_node = "human_clarification"
     return TaskStatusResponse(
         task_id=task["task_id"],
         status=task["status"],
         current_node=effective_node,
-        reflow_count=task["reflow_count"],
+        reflow_count=effective_reflow_count,
         interrupt_info=interrupt_info,
         clarified_requirement=state_snapshot.get("clarified_requirement"),
         user_input=task.get("user_input", ""),

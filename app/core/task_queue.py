@@ -11,7 +11,13 @@ from typing import Any
 from langgraph.types import Command
 
 from app.core.logger import logger
-from app.core.observability import merge_task_metric, utc_now_iso
+from app.core.observability import (
+    begin_task_progress,
+    clear_task_progress,
+    get_task_progress,
+    merge_task_metric,
+    utc_now_iso,
+)
 from app.graph.builder import get_graph
 from app.graph.checkpoints import has_checkpoint
 from app.storage import repo_task
@@ -202,6 +208,18 @@ async def _run_job(job: WorkflowJob) -> None:
         logger.info(f"Skipping inactive task {job.task_id}")
         return
 
+    begin_task_progress(
+        job.task_id,
+        current_node="",
+        reflow_count=task.get("reflow_count", 0),
+    )
+    try:
+        await _execute_job(job, task, queue_wait_seconds)
+    finally:
+        clear_task_progress(job.task_id)
+
+
+async def _execute_job(job: WorkflowJob, task: dict[str, Any], queue_wait_seconds: float) -> None:
     state_snapshot = merge_task_metric(
         task.get("state_snapshot") or {},
         queue_wait_seconds=queue_wait_seconds,
@@ -239,11 +257,13 @@ async def _run_job(job: WorkflowJob) -> None:
         # 节点进度通过执行前后的 checkpoint history diff 推断，而非 astream_events
         result = await asyncio.to_thread(graph.invoke, job.payload, config)
     except Exception as exc:
+        live_progress = get_task_progress(job.task_id) or {}
+        failed_node = live_progress.get("current_node") or state_snapshot.get("current_node", "")
         state_snapshot = merge_task_metric(state_snapshot, background_task_success=False, node_error_count=1)
         state_snapshot["error_message"] = str(exc)
         await repo_task.update_task(
             job.task_id, status="error",
-            current_node=state_snapshot.get("current_node", ""),
+            current_node=failed_node,
             state_snapshot=state_snapshot,
         )
         if progress_q is not None:
