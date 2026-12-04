@@ -20,13 +20,18 @@ PLANNER_SYSTEM_PROMPT = """你是一名资深的需求分析师（Planner Agent�
 - constraints: 约束条件列表
 - target_audience: 目标受众
 - core_features: 核心功能列表（至少 3 条）
-- open_questions: 待澄清的问题列表
+- open_questions: 待澄清的问题列表（每项包含 question / options / allow_multiple / recommended_option）
 - assumptions: 假设条件列表
 - priority: 需求优先级 (high / medium / low)
 
 注意：
-- 如果用户需求非常模糊，你应当在 open_questions 中列出需要澄清的问题。
-- 如果你可以合理推断出一些内容，放在 assumptions 中。
+- 如果用户需求已经足够清晰、无需人工澄清，open_questions 必须返回空列表 []。
+- 如果存在真正影响架构或核心功能边界的模糊点，请在 open_questions 中列出最关键的问题（尽量聚焦在 1～5 题，按重要程度从高到低排序）：
+  - 一题只问一个明确的决策点，不要把多个无关问题揉进同一句。
+  - options 提供 2～4 个简短具体的常见选项（每项尽量控制在 15 字以内），不要包含“其他”（前端会自动提供自定义输入）。
+  - 互斥选择设 allow_multiple=false，可同时勾选多项设 allow_multiple=true。
+  - 若有明显的默认推荐方案，在 recommended_option 中填入与 options 中某一项完全一致的文本；否则留空字符串 ""。
+- 次要细节或可合理推断的内容直接放在 assumptions 中，不要拿来反复询问用户。
 - core_features 应该是具体的功能描述，而非泛泛而谈。
 - 若需求存在多种合理的架构或策略方向（如 单体 vs 微服务、RESTful vs GraphQL、同步 vs 异步），
   在 alternatives 中提供 1-2 个备选策略简述，每个含 goal/architecture_hint/core_features/tradeoff_note。

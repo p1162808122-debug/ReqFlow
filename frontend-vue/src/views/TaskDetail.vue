@@ -187,14 +187,14 @@ const productEmptyText = computed(() => {
         <el-button v-if="!['completed','error','cancelled'].includes(store.taskStatus || '')" type="danger" plain @click="controlTask('cancel')"><XCircle :size="14" />取消</el-button>
         <el-button v-if="!['running','queued','pausing','resuming'].includes(store.taskStatus || '')" type="danger" plain @click="removeCurrentTask"><Trash2 :size="14" />删除</el-button>
       </div>
-      <TaskChat :task-id="taskId" :task-status="store.taskStatus" />
-
       <ClarificationPanel
         v-if="needsClarification"
         :task-id="taskId"
         :clarified-requirement="store.statusData.clarified_requirement"
         @feedback-submitted="onFeedbackSubmitted"
       />
+
+      <TaskChat :task-id="taskId" :task-status="store.taskStatus" />
 
       <ApprovalPanel
         v-if="needsApproval"

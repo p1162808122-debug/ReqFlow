@@ -1,6 +1,10 @@
 """Schemas 统一导出。"""
 
-from app.schemas.requirement import ClarifiedRequirement, UserRequirement
+from app.schemas.requirement import (
+    ClarificationQuestion,
+    ClarifiedRequirement,
+    UserRequirement,
+)
 from app.schemas.prd import (
     FeatureModule,
     NonFunctionalRequirement,
@@ -21,6 +25,7 @@ from app.schemas.review import ReviewIssue, ReviewResult, ReviewTargetType
 
 __all__ = [
     "UserRequirement",
+    "ClarificationQuestion",
     "ClarifiedRequirement",
     "UserStory",
     "FeatureModule",

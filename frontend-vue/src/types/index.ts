@@ -35,9 +35,17 @@ export interface PRDDocument {
   out_of_scope: string[]
 }
 
+export interface ClarificationQuestion {
+  question: string
+  options: string[]
+  allow_multiple?: boolean
+  recommended_option?: string
+}
+
 export interface ClarifiedRequirement {
-  summary: string
-  open_questions: string[]
+  summary?: string
+  goal?: string
+  open_questions: ClarificationQuestion[]
 }
 
 export interface ServiceComponent {

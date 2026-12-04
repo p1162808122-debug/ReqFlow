@@ -91,7 +91,7 @@ def planner_node(state: AgentState) -> dict:
         key_decisions=decisions,
         metrics=metrics,
         warnings=(
-            [f"待澄清问题：{', '.join(str(q)[:80] for q in result.open_questions[:4])}"]
+            [f"待澄清问题：{', '.join(q.question[:80] for q in result.open_questions[:4])}"]
             if needs_clarification and result.open_questions else []
         ),
     )
