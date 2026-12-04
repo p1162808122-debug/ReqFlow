@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, BookOpen, Bot, Check, Cpu, FileText, GraduationCap, LayoutDashboard, Send, ShoppingBag, SlidersHorizontal, Sparkles, Users } from '@lucide/vue'
+import { ArrowRight, BookOpen, Bot, Check, Cpu, FileText, GraduationCap, LayoutDashboard, Send, ShieldCheck, SlidersHorizontal, Sparkles, Users } from '@lucide/vue'
 import { useTaskApi } from '@/composables/useTaskApi'
 import { useTaskStore } from '@/stores/task'
 import type { ProviderProfile } from '@/types'
@@ -74,7 +74,30 @@ const templates: TaskTemplate[] = [
       '- 首期边界：聚焦 Web 端文字客服与工单闭环，暂不包含语音通话、微信/钉钉多渠道接入及多租户计费。',
     ].join('\n'),
   },
-  { label: '电商平台', category: '交易平台', icon: ShoppingBag, tone: 'orange', text: '设计一个 B2C 电商平台，包括商品管理（CRUD）、购物车模块、订单管理、支付对接（支付宝/微信）、用户评价系统、后台管理面板。' },
+  {
+    label: 'Agent Harness 工程平台',
+    category: 'AI 工程与评测',
+    icon: ShieldCheck,
+    tone: 'orange',
+    summary: '面向多智能体的门禁修复、回归评测、轨迹回放与安全护栏平台',
+    text: [
+      '从 0 到 1 设计一个面向 AI 智能体的 Agent Harness 工程平台（服务于 AI 应用开发者与评测工程师），用于保障多智能体工作流在生产环境中的可控性、可评测性与可回放性。',
+      '',
+      '核心功能模块：',
+      '1. 确定性门禁与自动修复引擎（Validation & Repair Loop）：支持为每个智能体节点配置 Schema 校验与业务规则门禁（Gate），校验失败时自动携带精确错误信息触发修复重试与降级策略；',
+      '2. 评测集与回归基准（Eval & Benchmark）：支持管理黄金测试数据集、批量并发跑测不同模型或 Prompt 版本、结合规则断言与 LLM-as-a-Judge 自动评分，并生成版本对比报告；',
+      '3. 全链路轨迹追踪与断点回放（Trace & Replay）：基于状态快照记录每次节点执行的输入输出、Prompt 版本、Token 消耗、耗时与修复次数，支持从任意历史 Checkpoint 修改参数后重放调试；',
+      '4. 预算熔断与安全护栏（Guardrails）：支持单任务 Token、耗时与最大循环步数上限控制、工具调用权限白名单拦截及异常自动熔断；',
+      '5. 多模型配置与任务执行中心：支持配置多套 LLM Provider、提交智能体任务并通过 SSE 实时查看执行进度、人工审批中断与最终交付物；',
+      '6. Harness 可观测看板：聚合展示门禁通过率、一次修复成功率、各节点延迟分布与评测回归趋势。',
+      '',
+      '技术栈与约束：',
+      '- 采用前后端分离架构：前端使用 Vue 3 + Pinia + Element Plus，后端使用 FastAPI + LangGraph + SQLite（Checkpointer 持久化状态）；',
+      '- 需提供完整的 RESTful API 与 SSE 实时流接口；',
+      '- 非功能需求需覆盖：高并发评测任务调度与限流（性能）、工具权限隔离与完整审计日志（安全）、基于 Checkpoint 的异常中断恢复与断点续跑（可用性）；',
+      '- 首期不包含底层 K8s 集群编排与自定义模型微调训练功能。',
+    ].join('\n'),
+  },
   { label: '在线教育', category: '内容与学习', icon: GraduationCap, tone: 'green', text: '设计一个在线教育平台，支持视频课程发布和播放、作业提交与批改、学习进度跟踪、在线考试系统、师生互动讨论区。' },
   { label: '项目管理工具', category: '团队协作', icon: LayoutDashboard, tone: 'violet', text: '设计一个团队项目管理工具，支持看板视图、任务分配与跟踪、甘特图时间线、团队协作讨论、文件共享和版本管理。' },
 ]
