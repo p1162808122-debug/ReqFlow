@@ -122,7 +122,7 @@ const templates: TaskTemplate[] = [
     ].join('\n'),
   },
   {
-    label: '项目管理工具',
+    label: '项目管理',
     category: '团队协作',
     icon: LayoutDashboard,
     tone: 'violet',
