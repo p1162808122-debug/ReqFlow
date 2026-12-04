@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowRight, BookOpen, Check, Cpu, FileText, GraduationCap, LayoutDashboard, Send, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Users } from '@lucide/vue'
+import { ArrowRight, BookOpen, Bot, Check, Cpu, FileText, GraduationCap, LayoutDashboard, Send, ShoppingBag, SlidersHorizontal, Sparkles, Users } from '@lucide/vue'
 import { useTaskApi } from '@/composables/useTaskApi'
 import { useTaskStore } from '@/stores/task'
 import type { ProviderProfile } from '@/types'
@@ -38,8 +38,42 @@ onMounted(async () => {
   }
 })
 
-const templates = [
-  { label: '用户登录系统', category: '认证与安全', icon: ShieldCheck, tone: 'blue', text: '设计一个用户认证系统，支持邮箱注册登录、JWT 令牌认证、密码加密存储、密码重置功能，需要提供完整的 RESTful API，高并发支持。' },
+interface TaskTemplate {
+  label: string
+  category: string
+  icon: typeof Bot
+  tone: 'blue' | 'orange' | 'green' | 'violet'
+  summary?: string
+  text: string
+}
+
+const templates: TaskTemplate[] = [
+  {
+    label: '智能客服与工单 Agent',
+    category: 'AI 智能体',
+    icon: Bot,
+    tone: 'blue',
+    summary: '基于 Vue 3 + FastAPI + LangGraph 的智能对话、RAG 检索、人工审批与工单系统',
+    text: [
+      '设计一个基于 LangGraph 的智能客服与工单处理 Agent 系统，面向电商或 SaaS 企业的终端用户与客服专员，实现常见咨询自动解答、业务自助办理与复杂问题工单转接。',
+      '',
+      '核心功能：',
+      '1. 智能对话与意图路由：基于 LangGraph 状态图识别用户意图（常见咨询、业务查询、售后投诉），维护多轮对话上下文，并通过 SSE 流式返回回复。',
+      '2. 知识库管理与问答检索（RAG）：支持管理员上传和维护 FAQ 与产品文档，Agent 在回答咨询类问题时自动检索知识库并附带参考依据。',
+      '3. 业务工具调用与人工审批：支持 Agent 调用订单查询、状态核验等业务工具；涉及退款、账号解封等高风险操作时，通过 LangGraph 中断机制暂停并交由人工客服审批后继续执行。',
+      '4. 工单流转与会话监控：对 Agent 无法解决或用户要求转人工的会话自动生成工单，支持客服接单处理、记录历史会话轨迹与用户满意度评价。',
+      '',
+      '技术与架构约束：',
+      '- 前后端分离架构：前端采用 Vue 3 + TypeScript + Vite（含用户对话端与客服管理后台），后端采用 Python FastAPI 提供 RESTful API 与 SSE 流式接口。',
+      '- Agent 编排采用 LangGraph（含 Checkpointer 持久化对话与审批中断状态），业务数据使用 PostgreSQL（本地可兼容 SQLite），知识库检索采用向量数据库（如 Chroma）。',
+      '',
+      '非功能要求与范围边界：',
+      '- 性能：对话首字流式响应 < 1.5s，知识库检索延迟 < 500ms，支持异步任务与并发会话处理。',
+      '- 安全：区分普通用户与客服管理员角色权限（RBAC），敏感数据脱敏、接口限流，并记录高风险审批与工单操作审计日志。',
+      '- 可用性：LLM 调用或工具超时支持降级提示与自动转人工工单，服务重启后未完成审批的会话可从 Checkpoint 恢复。',
+      '- 首期边界：聚焦 Web 端文字客服与工单闭环，暂不包含语音通话、微信/钉钉多渠道接入及多租户计费。',
+    ].join('\n'),
+  },
   { label: '电商平台', category: '交易平台', icon: ShoppingBag, tone: 'orange', text: '设计一个 B2C 电商平台，包括商品管理（CRUD）、购物车模块、订单管理、支付对接（支付宝/微信）、用户评价系统、后台管理面板。' },
   { label: '在线教育', category: '内容与学习', icon: GraduationCap, tone: 'green', text: '设计一个在线教育平台，支持视频课程发布和播放、作业提交与批改、学习进度跟踪、在线考试系统、师生互动讨论区。' },
   { label: '项目管理工具', category: '团队协作', icon: LayoutDashboard, tone: 'violet', text: '设计一个团队项目管理工具，支持看板视图、任务分配与跟踪、甘特图时间线、团队协作讨论、文件共享和版本管理。' },
@@ -153,7 +187,7 @@ async function handleSubmit() {
         <div class="tpl-copy">
           <span class="tpl-category">{{ tpl.category }}</span>
           <span class="tpl-name">{{ tpl.label }}</span>
-          <span class="tpl-preview">{{ tpl.text.substring(0, 48) }}...</span>
+          <span class="tpl-preview">{{ tpl.summary ?? `${tpl.text.substring(0, 48)}...` }}</span>
         </div>
         <ArrowRight :size="17" class="tpl-arrow" />
       </div>
