@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from app.agents import engineer_agent, solution_agent
 from app.harness.validation import ValidationReport, repair_until_valid
@@ -151,6 +152,40 @@ def test_engineer_repairs_validation_errors_before_returning_design(monkeypatch)
     assert result["metadata"]["engineer_validation_passed"] is True
     assert result["metadata"]["engineer_validation_repair_attempts"] == 1
     assert len(result["technical_design"]["api_endpoints"]) == 1
+
+
+def test_engineer_repair_context_includes_previous_design(monkeypatch):
+    chain = FakeStructuredChain([_design(True), _design(False)])
+    outputs = iter(chain.outputs)
+    recorded_messages = []
+
+    def fake_invoke(*args, **kwargs):
+        recorded_messages.append(list(args[1]))
+        return next(outputs)
+
+    monkeypatch.setattr(engineer_agent, "get_structured_llm", lambda *args, **kwargs: chain)
+    monkeypatch.setattr(engineer_agent, "invoke_structured_with_repair", fake_invoke)
+    monkeypatch.setattr(engineer_agent, "get_settings", lambda: _settings())
+    monkeypatch.setattr(engineer_agent, "format_for_prompt", lambda *args, **kwargs: "")
+    monkeypatch.setattr(engineer_agent, "build_few_shot_for_task", lambda *args, **kwargs: "")
+    monkeypatch.setattr(engineer_agent, "add_entry", lambda *args, **kwargs: {})
+    monkeypatch.setattr(engineer_agent, "score_api_feature_coverage", lambda *args, **kwargs: 1.0)
+    monkeypatch.setattr(engineer_agent, "score_db_feature_coverage", lambda *args, **kwargs: 1.0)
+    monkeypatch.setattr(engineer_agent, "score_prd_tech_coverage", lambda *args, **kwargs: 1.0)
+
+    engineer_agent.engineer_node({
+        "prd_doc": {
+            "positioning": "待办后端服务",
+            "feature_modules": [{"name": "创建待办", "feature_id": "feature.todo.create"}],
+        },
+        "clarified_requirement": {"core_features": ["创建待办"]},
+        "metadata": {"memory_enabled": False},
+    })
+
+    assert len(recorded_messages) == 2
+    assert isinstance(recorded_messages[1][-2], AIMessage)
+    assert "/todos" in recorded_messages[1][-2].content
+    assert "duplicate API method/path" in recorded_messages[1][-1].content
 
 
 def test_engineer_does_not_return_invalid_design_to_reviewer(monkeypatch):

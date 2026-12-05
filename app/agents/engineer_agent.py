@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.core.llm import get_llm_with_tools, get_structured_llm
 from app.core.logger import logger
@@ -88,6 +88,7 @@ def engineer_node(state: AgentState) -> dict:
             )
         ),
     ]
+    base_messages = list(messages)
 
     # ReAct 循环：最多 3 轮，每轮检查覆盖率，不达标则反馈给 LLM 要求补充
     _COVERAGE_THRESHOLD = 0.8
@@ -160,7 +161,11 @@ def engineer_node(state: AgentState) -> dict:
             feedback_lines.append("请在原有设计基础上补充，保持其他内容不变，重新输出完整的技术设计。")
             feedback = "\n".join(feedback_lines)
 
-        messages.append(HumanMessage(content=feedback))
+        messages = [
+            *base_messages,
+            AIMessage(content=json.dumps(result_dict, ensure_ascii=False)),
+            HumanMessage(content=feedback),
+        ]
 
     required_ids = [str(item.get("feature_id")) for item in prd_doc.get("feature_modules") or [] if item.get("feature_id")]
     validation_state: dict = {}
@@ -173,14 +178,18 @@ def engineer_node(state: AgentState) -> dict:
         return report
 
     def repair_candidate(errors: list[str]) -> TechnicalDesign:
-        messages.append(HumanMessage(content=(
-            "Engineer 设计未通过确定性校验。请保留原设计中有效的部分，逐项修复以下错误，并重新输出完整技术设计。"
-            "所有服务、API、数据表应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端 API 或数据库。\n"
-            + "\n".join(f"- {error}" for error in errors)
-        )))
+        repair_messages = [
+            *base_messages,
+            AIMessage(content=json.dumps(validation_state["design"], ensure_ascii=False)),
+            HumanMessage(content=(
+                "Engineer 设计未通过确定性校验。请保留原设计中有效的部分，逐项修复以下错误，并重新输出完整技术设计。"
+                "所有服务、API、数据表应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端 API 或数据库。\n"
+                + "\n".join(f"- {error}" for error in errors)
+            )),
+        ]
         return invoke_structured_with_repair(
             structured_llm,
-            messages,
+            repair_messages,
             schema_name="TechnicalDesign",
             max_repair_attempts=get_settings().node_repair_attempts,
         )
