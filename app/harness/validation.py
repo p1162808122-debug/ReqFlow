@@ -135,6 +135,7 @@ def validate_prd(prd: dict, requirement: dict) -> ValidationReport:
 def validate_engineer(design: dict, prd: dict, required_ids: list[str] | None = None) -> ValidationReport:
     required_ids = required_ids or [str(x.get("feature_id")) for x in prd.get("feature_modules") or [] if x.get("feature_id")]
     errors: list[str] = []
+    warnings: list[str] = []
     endpoints = design.get("api_endpoints") or []
     tables = (design.get("db_schema") or {}).get("tables") or []
     services = design.get("services") or []
@@ -191,7 +192,7 @@ def validate_engineer(design: dict, prd: dict, required_ids: list[str] | None = 
             errors.append(f"priority feature {name} has no service mapping")
         if not client_only:
             if feature_id not in api_ids:
-                errors.append(f"priority feature {name} has no API mapping")
+                warnings.append(f"priority feature {name} has no API mapping")
             if feature_id not in data_ids:
-                errors.append(f"priority feature {name} has no database mapping")
-    return ValidationReport(not errors, errors, metrics={"api_count": len(endpoints), "table_count": len(tables), "service_count": len(services), "mapped_features": len(referenced & set(required_ids)), "priority_feature_count": len(priority_features), "architecture_scope": "client_only" if client_only else "service_api_db"})
+                warnings.append(f"priority feature {name} has no database mapping")
+    return ValidationReport(passed=not errors, errors=errors, warnings=warnings, metrics={"api_count": len(endpoints), "table_count": len(tables), "service_count": len(services), "mapped_features": len(referenced & set(required_ids)), "priority_feature_count": len(priority_features), "architecture_scope": "client_only" if client_only else "service_api_db"})

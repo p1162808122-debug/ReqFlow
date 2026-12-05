@@ -212,6 +212,11 @@ def engineer_node(state: AgentState) -> dict:
     raw_api_coverage = score_api_feature_coverage(prd_doc, result_dict)
     raw_db_coverage = score_db_feature_coverage(prd_doc, result_dict)
     warnings_list = []
+    if report.warnings:
+        warnings_list.append(
+            f"{len(report.warnings)} 项优先级功能缺少 API/DB 映射，交由 Reviewer 按业务判断："
+            + "; ".join(report.warnings[:5])
+        )
     if validation_repair_attempts:
         warnings_list.append(f"Engineer 业务校验后修复 {validation_repair_attempts} 轮")
     code_scaffold = result_dict.get("code_scaffold") or result.code_scaffold.model_dump()

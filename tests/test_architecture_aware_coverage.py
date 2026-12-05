@@ -101,7 +101,7 @@ def test_backend_requirement_overrides_local_storage_mention():
     assert not is_client_only_design(prd, {})
 
 
-def test_priority_feature_requires_service_api_and_database_mapping():
+def test_priority_feature_missing_api_or_db_is_warning_not_error():
     prd = {
         "positioning": "需要后端和数据库的订单服务",
         "feature_modules": [{
@@ -110,6 +110,17 @@ def test_priority_feature_requires_service_api_and_database_mapping():
             "feature_id": "feature.order.create",
         }],
     }
+    no_service_design = {
+        "services": [],
+        "api_endpoints": [{
+            "method": "POST", "path": "/orders", "related_feature_ids": ["feature.order.create"]
+        }],
+        "db_schema": {"tables": []},
+    }
+    no_service_report = validate_engineer(no_service_design, prd)
+    assert not no_service_report.passed
+    assert "priority feature 创建订单 has no service mapping" in no_service_report.errors
+
     design = {
         "services": [{"name": "OrderService", "related_feature_ids": ["feature.order.create"]}],
         "api_endpoints": [],
@@ -118,9 +129,11 @@ def test_priority_feature_requires_service_api_and_database_mapping():
 
     report = validate_engineer(design, prd)
 
-    assert not report.passed
-    assert "priority feature 创建订单 has no API mapping" in report.errors
-    assert "priority feature 创建订单 has no database mapping" in report.errors
+    assert report.passed
+    assert "priority feature 创建订单 has no API mapping" in report.warnings
+    assert "priority feature 创建订单 has no database mapping" in report.warnings
+    assert "priority feature 创建订单 has no API mapping" not in report.errors
+    assert "priority feature 创建订单 has no database mapping" not in report.errors
 
     design["api_endpoints"] = [{
         "method": "POST", "path": "/orders", "related_feature_ids": ["feature.order.create"]
@@ -131,4 +144,6 @@ def test_priority_feature_requires_service_api_and_database_mapping():
         "related_feature_ids": ["feature.order.create"],
     }]
 
-    assert validate_engineer(design, prd).passed
+    full_report = validate_engineer(design, prd)
+    assert full_report.passed
+    assert full_report.warnings == []
