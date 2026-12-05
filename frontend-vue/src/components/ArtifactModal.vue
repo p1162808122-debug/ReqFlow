@@ -11,6 +11,8 @@ import {
   Download,
   FileText,
   FolderTree,
+  Maximize2,
+  Minimize2,
   Package,
   X,
 } from '@lucide/vue'
@@ -44,6 +46,7 @@ const bodyRef = ref<HTMLElement | null>(null)
 const copied = ref(false)
 const copiedBlock = ref<string | null>(null)
 const rawSection = ref<string>('all')
+const isFullscreen = ref(false)
 
 const scaffold = computed(() => props.data.technical_design?.code_scaffold)
 const directoryTree = computed(() => normalizeDirectoryStructure(scaffold.value?.directory_structure))
@@ -160,6 +163,7 @@ watch(
   (isOpen) => {
     if (isOpen) {
       rawSection.value = 'all'
+      isFullscreen.value = false
       document.body.style.overflow = 'hidden'
       window.addEventListener('keydown', onKeydown)
       nextTick(() => {
@@ -191,8 +195,8 @@ onUnmounted(() => {
 <template>
   <Teleport to="body">
     <Transition name="modal-fade">
-      <div v-if="visible" class="modal-backdrop" @click.self="emit('close')">
-        <div class="modal-dialog" role="dialog" aria-modal="true">
+      <div v-if="visible" :class="['modal-backdrop', { fullscreen: isFullscreen }]" @click.self="emit('close')">
+        <div :class="['modal-dialog', { fullscreen: isFullscreen }]" role="dialog" aria-modal="true">
           <!-- Sticky Header -->
           <div class="modal-header">
             <div class="modal-tabs" role="tablist">
@@ -227,6 +231,14 @@ onUnmounted(() => {
               >
                 <Download :size="14" />
                 <span>下载</span>
+              </button>
+              <button
+                class="close-btn"
+                :title="isFullscreen ? '还原窗口' : '全屏阅读'"
+                @click="isFullscreen = !isFullscreen"
+              >
+                <Minimize2 v-if="isFullscreen" :size="15" />
+                <Maximize2 v-else :size="15" />
               </button>
               <button class="close-btn" title="关闭 (ESC)" @click="emit('close')">
                 <X :size="17" />
@@ -333,14 +345,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 16px;
   background: rgba(15, 23, 42, 0.45);
   backdrop-filter: blur(3px);
 }
+.modal-backdrop.fullscreen {
+  padding: 10px;
+}
 
 .modal-dialog {
-  width: min(980px, 94vw);
-  height: min(84vh, 860px);
+  width: min(1360px, 92vw);
+  height: 90vh;
   display: flex;
   flex-direction: column;
   background: var(--bg-card);
@@ -348,6 +363,11 @@ onUnmounted(() => {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  transition: width 0.18s ease, height 0.18s ease;
+}
+.modal-dialog.fullscreen {
+  width: 98vw;
+  height: 96vh;
 }
 
 /* ── Header ──────────────────────────────── */
@@ -455,7 +475,7 @@ onUnmounted(() => {
 .modal-body {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 30px 32px;
+  padding: 28px 36px 40px;
   overscroll-behavior: contain;
 }
 
@@ -468,29 +488,29 @@ onUnmounted(() => {
 
 /* ── Markdown Article ────────────────────── */
 .md-article {
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: 14.5px;
+  line-height: 1.8;
   color: var(--text-primary);
 }
 .md-article :deep(h1) {
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   color: var(--text-primary);
 }
 .md-article :deep(h2) {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 650;
-  margin: 22px 0 10px;
+  margin: 24px 0 10px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border-light);
   color: var(--text-primary);
 }
 .md-article :deep(h3) {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
-  margin: 14px 0 6px;
+  margin: 16px 0 6px;
   color: var(--accent);
 }
 .md-article :deep(p) {
