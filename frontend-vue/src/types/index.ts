@@ -45,6 +45,9 @@ export interface ClarificationQuestion {
 export interface ClarifiedRequirement {
   summary?: string
   goal?: string
+  target_audience?: string
+  core_features?: unknown[]
+  constraints?: string[]
   open_questions: ClarificationQuestion[]
 }
 
@@ -69,26 +72,34 @@ export interface DBSchema {
 }
 
 export interface APIEndpoint {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | string
   path: string
   description: string
-  request_body: string
-  response_body: string
+  request_body: unknown
+  response_body: unknown
   auth_required: boolean
   related_features: string[]
 }
 
 export interface TechRisk {
   risk: string
-  impact: 'high' | 'medium' | 'low'
+  impact: 'high' | 'medium' | 'low' | string
   mitigation: string
 }
 
+export interface CodeScaffoldFile {
+  path?: string
+  purpose?: string
+  skeleton?: string
+}
+
 export interface CodeScaffold {
-  directory_structure: string[]
-  key_files: Array<{ path: string; purpose: string; skeleton: string }>
+  directory_structure: string | string[] | Record<string, unknown>
+  key_files: Array<string | CodeScaffoldFile>
   dependencies: string[]
 }
+
+export type ArtifactKey = 'prd' | 'tech' | 'scaffold' | 'manual' | 'review' | 'raw'
 
 export interface TechnicalDesign {
   architecture_overview: string
