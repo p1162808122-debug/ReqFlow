@@ -21,7 +21,7 @@ const nodes: Node[] = [
   { key: 'package_output',      label: '产物打包',   icon: PackageOpen },
 ]
 
-// Map internal graph sub-nodes (evaluator/repairer/dialogue) onto the 9-step
+// Map internal graph sub-nodes (evaluator/repairer) onto the 9-step
 // timeline so active progress never resets when entering an internal sub-step.
 const STAGE_META: Record<string, StageMeta> = {
   queued:              { stepKey: 'queued',              label: '排队中' },
@@ -33,9 +33,6 @@ const STAGE_META: Record<string, StageMeta> = {
   engineer:            { stepKey: 'engineer',            label: '工程实现' },
   reviewer:            { stepKey: 'reviewer',            label: '智能评审' },
   repairer:            { stepKey: 'reviewer',            label: '局部自动修复' },
-  dialogue_reviewer:   { stepKey: 'reviewer',            label: '架构辩论复核' },
-  dialogue_engineer:   { stepKey: 'reviewer',            label: '工程细节复核' },
-  dialogue_solution:   { stepKey: 'reviewer',            label: '方案细节复核' },
   human_approval:      { stepKey: 'human_approval',      label: '人工审批' },
   package_output:      { stepKey: 'package_output',      label: '产物打包' },
 }

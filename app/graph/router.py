@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Union
+from typing import Literal
 
 from app.core.config import get_settings
 from app.graph.state import AgentState
@@ -27,14 +27,13 @@ def route_after_planner(
 
 def route_after_reviewer(
     state: AgentState,
-) -> Literal["human_approval", "solution", "engineer", "repairer", "dialogue_reviewer"]:
+) -> Literal["human_approval", "solution", "engineer", "repairer"]:
     """Reviewer 之后的路由判断。
 
     - 评审通过 -> human_approval
-    - Dialogue 模式启用且未通过 -> dialogue_reviewer
     - 回流次数超限 -> human_approval（转交人工决策）
     - PRD 缺失 -> solution
-    - 技术设计不完整 -> engineer
+    - 技术设计不完整 -> repairer / engineer
     """
     review = state.get("review_result")
     if review is None:
@@ -42,10 +41,6 @@ def route_after_reviewer(
 
     if review.get("passed", False):
         return "human_approval"
-
-    # Dialogue 模式：评审未通过时进入多轮对话
-    if _dialogue_should_continue(state):
-        return "dialogue_reviewer"
 
     # 回流次数超限，转交人工
     reflow_count = state.get("reflow_count", 0)
@@ -72,43 +67,6 @@ def _should_repair(state: AgentState) -> bool:
     if state.get("repair_attempted", False):
         return False
     return True
-
-
-def route_after_dialogue_reviewer(
-    state: AgentState,
-) -> Union[Literal["dialogue_engineer", "dialogue_solution", "human_approval"], list[str]]:
-    """Dialogue Reviewer 之后的路由：决定谁需要参与对话。
-
-    - 同时有 solution 和 engineer 问题时 -> [dialogue_solution, dialogue_engineer] (并行)
-    - 只有 engineer 问题 -> dialogue_engineer
-    - 只有 solution 问题 -> dialogue_solution
-    - 无目标 -> human_approval
-    """
-    targets = state.get("dialogue_targets") or []
-    if not targets:
-        return "human_approval"
-
-    dialogue_round = state.get("dialogue_round", 0)
-    max_rounds = get_settings().dialogue_max_rounds
-    if dialogue_round > max_rounds:
-        return "human_approval"
-
-    if "solution" in targets and "engineer" in targets:
-        # LangGraph supports fan-out to parallel nodes via list return
-        return ["dialogue_solution", "dialogue_engineer"]
-    elif "solution" in targets:
-        return "dialogue_solution"
-    else:
-        return "dialogue_engineer"
-
-
-def _dialogue_should_continue(state: AgentState) -> bool:
-    """Check if dialogue mode is active and has remaining rounds."""
-    settings = get_settings()
-    if not settings.dialogue_enabled:
-        return False
-    dialogue_round = state.get("dialogue_round", 0)
-    return dialogue_round < settings.dialogue_max_rounds
 
 
 def route_after_human_approval(

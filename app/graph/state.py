@@ -60,13 +60,6 @@ class AgentState(TypedDict, total=False):
     # ── 短期记忆（任务内上下文）────────────────────────────────
     task_memory: Annotated[list[dict], _append_list]
 
-    # ── Dialogue（多轮对话）────────────────────────────────────
-    dialogue_round: Annotated[int, _replace]
-    dialogue_active: Annotated[bool, _replace]
-    dialogue_history: Annotated[list[dict], _append_list]
-    dialogue_targets: Annotated[list[str], _replace]
-    dialogue_questions: Annotated[list[dict], _replace]
-
     # ── Repairer ───────────────────────────────────────────────
     repair_attempted: Annotated[bool, _replace]
 

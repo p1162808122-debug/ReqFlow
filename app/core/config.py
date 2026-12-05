@@ -130,21 +130,7 @@ class Settings(BaseModel):
         default_factory=lambda: int(os.getenv("SELF_REFINE_MAX_CHARS", "800"))
     )
 
-    # Multi-Agent Dialogue
-    dialogue_enabled: bool = Field(
-        default_factory=lambda: os.getenv("DIALOGUE_ENABLED", "false").lower() == "true"
-    )
-    dialogue_max_rounds: int = Field(
-        default_factory=lambda: int(os.getenv("DIALOGUE_MAX_ROUNDS", "3"))
-    )
-
     # Context Compression
-    dialogue_compression_enabled: bool = Field(
-        default_factory=lambda: os.getenv("DIALOGUE_COMPRESSION_ENABLED", "true").lower() == "true"
-    )
-    dialogue_compression_threshold: int = Field(
-        default_factory=lambda: int(os.getenv("DIALOGUE_COMPRESSION_THRESHOLD", "2"))
-    )
     context_budget_total_tokens: int = Field(
         default_factory=lambda: int(os.getenv("CONTEXT_BUDGET_TOTAL_TOKENS", "6000"))
     )

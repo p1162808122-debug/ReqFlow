@@ -17,7 +17,6 @@ from app.graph.router import (
     route_after_planner,
     route_after_reviewer,
     route_after_human_approval,
-    route_after_dialogue_reviewer,
 )
 from app.agents.orchestrator_agent import (
     input_normalize_node,
@@ -29,11 +28,6 @@ from app.agents.planner_agent import planner_node
 from app.agents.solution_agent import solution_node
 from app.agents.engineer_agent import engineer_node
 from app.agents.reviewer_agent import reviewer_node
-from app.agents.dialogue_agent import (
-    dialogue_reviewer_node,
-    dialogue_engineer_node,
-    dialogue_solution_node,
-)
 from app.agents.repairer_agent import repairer_node
 from app.agents.plan_evaluator_agent import plan_evaluator_node
 
@@ -58,11 +52,6 @@ def build_graph(checkpointer: MemorySaver | None = None):
     builder.add_node("human_approval", trace_node("human_approval", llm_calls=0)(human_approval_node))
     builder.add_node("package_output", trace_node("package_output", llm_calls=0)(package_output_node))
 
-    # ── Dialogue 节点 ──────────────────────────────────────────
-    builder.add_node("dialogue_reviewer", trace_node("dialogue_reviewer")(dialogue_reviewer_node))
-    builder.add_node("dialogue_engineer", trace_node("dialogue_engineer")(dialogue_engineer_node))
-    builder.add_node("dialogue_solution", trace_node("dialogue_solution")(dialogue_solution_node))
-
     # ── 固定边 ────────────────────────────────────────────────
     # START -> input_normalize -> planner -> plan_evaluator
     builder.add_edge(START, "input_normalize")
@@ -86,15 +75,8 @@ def build_graph(checkpointer: MemorySaver | None = None):
     # plan_evaluator -> human_clarification | solution
     builder.add_conditional_edges("plan_evaluator", route_after_planner)
 
-    # reviewer -> human_approval | solution | engineer | dialogue_reviewer
+    # reviewer -> human_approval | solution | engineer | repairer
     builder.add_conditional_edges("reviewer", route_after_reviewer)
-
-    # dialogue_reviewer -> dialogue_engineer | dialogue_solution | human_approval
-    builder.add_conditional_edges("dialogue_reviewer", route_after_dialogue_reviewer)
-
-    # dialogue -> back to reviewer for re-evaluation
-    builder.add_edge("dialogue_engineer", "reviewer")
-    builder.add_edge("dialogue_solution", "reviewer")
 
     # human_approval -> package_output | solution
     builder.add_conditional_edges("human_approval", route_after_human_approval)
