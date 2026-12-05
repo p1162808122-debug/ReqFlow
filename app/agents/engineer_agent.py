@@ -9,16 +9,29 @@ import json
 from datetime import datetime, timezone
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from pydantic import BaseModel, Field
 
 from app.core.llm import get_llm_with_tools, get_structured_llm
 from app.core.logger import logger
 from app.core.config import get_settings
-from app.core.prompts import ENGINEER_SYSTEM_PROMPT, ENGINEER_USER_PROMPT
+from app.core.prompts import (
+    ENGINEER_STAGE1_INSTRUCTION,
+    ENGINEER_STAGE2_INSTRUCTION,
+    ENGINEER_SYSTEM_PROMPT,
+    ENGINEER_USER_PROMPT,
+)
 from app.graph.state import AgentState
 from app.memory.short_term import add_entry, format_for_prompt
 from app.memory.few_shot import build_few_shot_for_task
 from app.memory.self_refine import build_refined_feedback, engineer_self_critique
-from app.schemas.design import TechnicalDesign
+from app.schemas.design import (
+    APIEndpoint,
+    CodeScaffold,
+    DBSchema,
+    ServiceComponent,
+    TechRisk,
+    TechnicalDesign,
+)
 from app.tools.agent_tools import ENGINEER_PREP_TOOLS
 from app.storage.repo_memory import search_memory_sync
 from app.tools.coverage_metrics import (
@@ -32,8 +45,184 @@ from app.harness.validation import repair_until_valid, validate_engineer
 from app.harness.structured import invoke_structured_with_repair
 
 
+class _ArchitectureDataDesign(BaseModel):
+    """Engineer 阶段 1 输出：架构、服务边界与数据库设计。"""
+
+    architecture_overview: str = Field(..., description="架构概述")
+    architecture_style: str = Field("", description="架构风格（微服务 / 单体 / Serverless 等）")
+    services: list[ServiceComponent] = Field(default_factory=list, description="服务组件列表")
+    db_schema: DBSchema = Field(default_factory=DBSchema, description="数据库设计")
+
+
+class _ApiDeliveryDesign(BaseModel):
+    """Engineer 阶段 2 输出：API 端点、技术风险与代码骨架。"""
+
+    api_endpoints: list[APIEndpoint] = Field(default_factory=list, description="API 端点列表")
+    tech_risks: list[TechRisk] = Field(default_factory=list, description="技术风险列表")
+    code_scaffold: CodeScaffold = Field(default_factory=CodeScaffold, description="代码骨架建议")
+
+
+def _format_review_feedback(review_result: dict | None, max_chars: int = 3000) -> str:
+    """Format Engineer-targeted review feedback ordered by severity within a char cap."""
+    if not review_result or review_result.get("passed", False):
+        return ""
+
+    suggestions = [
+        f"- {str(s).strip()[:200]}"
+        for s in (review_result.get("suggestions") or [])[:3]
+        if str(s).strip()
+    ]
+    severity_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    engineer_issues = [
+        i for i in (review_result.get("issues") or [])
+        if isinstance(i, dict)
+        and str(getattr(i.get("target"), "value", i.get("target") or "")).lower() == "engineer"
+    ]
+    engineer_issues.sort(
+        key=lambda item: severity_rank.get(str(item.get("severity") or "").lower(), 4)
+    )
+    issue_lines = []
+    for issue in engineer_issues:
+        desc = str(issue.get("description") or "").strip()
+        sugg = str(issue.get("suggestion") or "").strip()
+        body = f"{desc}: {sugg}" if desc and sugg else (desc or sugg)
+        issue_lines.append(f"- [{issue.get('severity', 'medium')}] {body}")
+
+    all_lines = [*suggestions, *issue_lines]
+    if not all_lines:
+        return ""
+
+    header = "评审修订建议："
+    selected: list[str] = [header]
+    used = len(header)
+    reserve_notice = 32
+    for idx, line in enumerate(all_lines):
+        if idx == 0 and len(line) > max_chars - used - reserve_notice - 1:
+            line = line[: max(80, max_chars - used - reserve_notice - 4)] + "..."
+        budget = max_chars - (reserve_notice if idx < len(all_lines) - 1 else 0)
+        if used + 1 + len(line) > budget:
+            remaining = len(all_lines) - idx
+            selected.append(f"...（其余 {remaining} 条评审意见已省略）")
+            break
+        selected.append(line)
+        used += 1 + len(line)
+    return "\n".join(selected) + "\n"
+
+
+def _summarize_arch_and_data(arch: _ArchitectureDataDesign) -> str:
+    """Build a compact deterministic summary of Stage 1 architecture and schema."""
+    lines = [
+        f"- 架构风格：{arch.architecture_style or '未指定'}",
+        f"- 架构概述：{(arch.architecture_overview or '').strip()[:300]}",
+        "- 服务列表：",
+    ]
+    if arch.services:
+        for svc in arch.services:
+            stack = ", ".join(str(x) for x in (svc.tech_stack or [])[:5])
+            fids = ", ".join(str(x) for x in (svc.related_feature_ids or []))
+            lines.append(
+                f"  - {svc.name} [{stack}] (feature_ids: {fids or '无'}): "
+                f"{(svc.responsibility or '').strip()[:120]}"
+            )
+    else:
+        lines.append("  - 无")
+
+    db = arch.db_schema
+    lines.append(f"- 数据库（{db.database_type or 'PostgreSQL'}）：")
+    if db.tables:
+        for tbl in db.tables:
+            fids = ", ".join(str(x) for x in (tbl.related_feature_ids or []))
+            col_names = [
+                str(c.get("name", "")).strip()
+                for c in (tbl.columns or [])
+                if isinstance(c, dict) and str(c.get("name", "")).strip()
+            ]
+            lines.append(
+                f"  - {tbl.table_name} (feature_ids: {fids or '无'}): "
+                f"列=[{', '.join(col_names)}]"
+            )
+    else:
+        lines.append("  - 无服务端数据表")
+
+    if db.relationships:
+        lines.append("- 表间关系：")
+        for rel in db.relationships[:15]:
+            lines.append(f"  - {str(rel).strip()[:120]}")
+
+    return "\n".join(lines)
+
+
+def _merge_design_parts(
+    arch: _ArchitectureDataDesign,
+    api: _ApiDeliveryDesign,
+) -> TechnicalDesign:
+    """Combine Stage 1 and Stage 2 models into the canonical TechnicalDesign."""
+    return TechnicalDesign(
+        architecture_overview=arch.architecture_overview,
+        architecture_style=arch.architecture_style,
+        services=arch.services,
+        db_schema=arch.db_schema,
+        api_endpoints=api.api_endpoints,
+        tech_risks=api.tech_risks,
+        code_scaffold=api.code_scaffold,
+    )
+
+
+def _classify_validation_errors(
+    errors: list[str],
+    design: dict,
+    required_ids: list[str],
+) -> tuple[list[str], list[str]]:
+    """Route deterministic validation errors to Stage 1 (arch/DB) and/or Stage 2 (API)."""
+    arch_errors: list[str] = []
+    api_errors: list[str] = []
+    required_set = set(required_ids)
+
+    api_only_markers = ("duplicate API method/path", "invalid API endpoint", "server API endpoints")
+    arch_only_markers = (
+        "duplicate database table",
+        "missing id column",
+        "missing created_at column",
+        "server database tables",
+        "has no service mapping",
+        "features missing technical mapping",
+    )
+
+    for err in errors:
+        if any(marker in err for marker in api_only_markers):
+            api_errors.append(err)
+        elif any(marker in err for marker in arch_only_markers):
+            arch_errors.append(err)
+        elif "unknown feature ids" in err:
+            arch_items = list(design.get("services") or []) + list(
+                (design.get("db_schema") or {}).get("tables") or []
+            )
+            arch_refs = {
+                str(fid) for item in arch_items for fid in (item.get("related_feature_ids") or [])
+            }
+            api_refs = {
+                str(fid)
+                for item in (design.get("api_endpoints") or [])
+                for fid in (item.get("related_feature_ids") or [])
+            }
+            in_arch = bool(arch_refs - required_set)
+            in_api = bool(api_refs - required_set)
+            if in_arch:
+                arch_errors.append(err)
+            if in_api:
+                api_errors.append(err)
+            if not in_arch and not in_api:
+                arch_errors.append(err)
+                api_errors.append(err)
+        else:
+            arch_errors.append(err)
+            api_errors.append(err)
+
+    return arch_errors, api_errors
+
+
 def engineer_node(state: AgentState) -> dict:
-    """Engineer 节点：基于 PRD 生成技术设计方案。"""
+    """Engineer 节点：基于 PRD 分两阶段生成完整技术设计方案。"""
     logger.info("Engineer Agent 开始执行", extra={"node": "engineer"})
 
     prd_doc = state.get("prd_doc", {})
@@ -41,19 +230,7 @@ def engineer_node(state: AgentState) -> dict:
     review_result = state.get("review_result")
     metadata = state.get("metadata", {}) or {}
 
-    extra_context = ""
-    if review_result and not review_result.get("passed", False):
-        issues = [
-            i for i in review_result.get("issues", [])
-            if i.get("target") == "engineer"
-        ]
-        suggestions = review_result.get("suggestions", [])
-        if suggestions or issues:
-            extra_context += "评审修订建议：\n"
-            for s in suggestions:
-                extra_context += f"- {s}\n"
-            for issue in issues:
-                extra_context += f"- [{issue.get('severity')}] {issue.get('description')}: {issue.get('suggestion')}\n"
+    extra_context = _format_review_feedback(review_result)
 
     # Tool calling 预热阶段：让 LLM 主动决定是否检索 memory，而非每次强制注入
     # memory_enabled 时才启用，否则跳过，memory_context 保持空字符串
@@ -64,9 +241,10 @@ def engineer_node(state: AgentState) -> dict:
             prd_doc, clarified_req, extra_context
         )
 
-    # DeepSeek's large nested technical design is more reliable in JSON mode;
-    # planner/solution/reviewer keep function-calling for their smaller schemas.
-    structured_llm = get_structured_llm(TechnicalDesign, method="json_mode")
+    # Split TechnicalDesign into two compact JSON-mode stages so large designs
+    # stay well below completion token limits while keeping the same external contract.
+    arch_llm = get_structured_llm(_ArchitectureDataDesign, method="json_mode")
+    api_llm = get_structured_llm(_ApiDeliveryDesign, method="json_mode")
 
     task_memory_text = format_for_prompt(
         state.get("task_memory"),
@@ -75,34 +253,83 @@ def engineer_node(state: AgentState) -> dict:
 
     few_shot_text = build_few_shot_for_task(prd_doc, clarified_req)
 
-    messages = [
-        SystemMessage(content=ENGINEER_SYSTEM_PROMPT),
-        HumanMessage(
-            content=ENGINEER_USER_PROMPT.format(
-                prd_doc=json.dumps(prd_doc, ensure_ascii=False, indent=2),
-                clarified_requirement=json.dumps(clarified_req, ensure_ascii=False, indent=2),
-                extra_context=extra_context,
-                few_shot_examples=few_shot_text,
-                task_memory=task_memory_text,
-                memory_context=memory_context,
-            )
-        ),
+    shared_system = SystemMessage(content=ENGINEER_SYSTEM_PROMPT)
+    shared_user_context = ENGINEER_USER_PROMPT.format(
+        prd_doc=json.dumps(prd_doc, ensure_ascii=False, indent=2),
+        clarified_requirement=json.dumps(clarified_req, ensure_ascii=False, indent=2),
+        extra_context=extra_context,
+        few_shot_examples=few_shot_text,
+        task_memory=task_memory_text,
+        memory_context=memory_context,
+    )
+    stage1_base_messages = [
+        shared_system,
+        HumanMessage(content=f"{shared_user_context}\n\n{ENGINEER_STAGE1_INSTRUCTION}"),
     ]
-    base_messages = list(messages)
 
-    # ReAct 循环：最多 3 轮，每轮检查覆盖率，不达标则反馈给 LLM 要求补充
+    # ReAct 循环：最多 3 轮，每轮检查覆盖率，不达标则按缺口对对应阶段补充
     _COVERAGE_THRESHOLD = 0.8
     _MAX_REACT_ITERATIONS = 3
     result_dict: dict = {}
     react_iterations = 0
+    arch_part: _ArchitectureDataDesign | None = None
+    api_part: _ApiDeliveryDesign | None = None
+    stage2_base_messages: list = []
+    run_stage1 = True
+    run_stage2 = True
+    pending_arch_feedback = ""
+    pending_api_feedback = ""
+
+    def build_stage2_base(arch: _ArchitectureDataDesign) -> list:
+        arch_summary = _summarize_arch_and_data(arch)
+        return [
+            shared_system,
+            HumanMessage(
+                content=(
+                    f"{shared_user_context}\n\n"
+                    f"{ENGINEER_STAGE2_INSTRUCTION.format(arch_summary=arch_summary)}"
+                )
+            ),
+        ]
 
     for react_iterations in range(1, _MAX_REACT_ITERATIONS + 1):
-        result: TechnicalDesign = invoke_structured_with_repair(
-            structured_llm,
-            messages,
-            schema_name="TechnicalDesign",
-            max_repair_attempts=get_settings().node_repair_attempts,
-        )
+        if run_stage1:
+            if pending_arch_feedback and arch_part is not None:
+                stage1_messages = [
+                    *stage1_base_messages,
+                    AIMessage(content=json.dumps(arch_part.model_dump(), ensure_ascii=False)),
+                    HumanMessage(content=pending_arch_feedback),
+                ]
+            else:
+                stage1_messages = list(stage1_base_messages)
+            arch_part = invoke_structured_with_repair(
+                arch_llm,
+                stage1_messages,
+                schema_name="EngineerArchitectureData",
+                max_repair_attempts=get_settings().node_repair_attempts,
+            )
+            pending_arch_feedback = ""
+            stage2_base_messages = build_stage2_base(arch_part)
+
+        if run_stage2:
+            if pending_api_feedback and api_part is not None:
+                stage2_messages = [
+                    *stage2_base_messages,
+                    AIMessage(content=json.dumps(api_part.model_dump(), ensure_ascii=False)),
+                    HumanMessage(content=pending_api_feedback),
+                ]
+            else:
+                stage2_messages = list(stage2_base_messages)
+            api_part = invoke_structured_with_repair(
+                api_llm,
+                stage2_messages,
+                schema_name="EngineerApiDelivery",
+                max_repair_attempts=get_settings().node_repair_attempts,
+            )
+            pending_api_feedback = ""
+
+        assert arch_part is not None and api_part is not None
+        result = _merge_design_parts(arch_part, api_part)
         result_dict = result.model_dump()
 
         api_coverage = score_api_feature_coverage(prd_doc, result_dict)
@@ -161,11 +388,19 @@ def engineer_node(state: AgentState) -> dict:
             feedback_lines.append("请在原有设计基础上补充，保持其他内容不变，重新输出完整的技术设计。")
             feedback = "\n".join(feedback_lines)
 
-        messages = [
-            *base_messages,
-            AIMessage(content=json.dumps(result_dict, ensure_ascii=False)),
-            HumanMessage(content=feedback),
-        ]
+        run_stage1 = db_coverage < _COVERAGE_THRESHOLD
+        run_stage2 = api_coverage < _COVERAGE_THRESHOLD
+        if not run_stage1 and not run_stage2:
+            run_stage1 = True
+            run_stage2 = True
+        if run_stage1:
+            pending_arch_feedback = (
+                f"{feedback}\n请仅输出第 1 阶段字段（architecture_overview、architecture_style、services、db_schema）。"
+            )
+        if run_stage2:
+            pending_api_feedback = (
+                f"{feedback}\n请仅输出第 2 阶段字段（api_endpoints、tech_risks、code_scaffold）。"
+            )
 
     required_ids = [str(item.get("feature_id")) for item in prd_doc.get("feature_modules") or [] if item.get("feature_id")]
     validation_state: dict = {}
@@ -178,21 +413,61 @@ def engineer_node(state: AgentState) -> dict:
         return report
 
     def repair_candidate(errors: list[str]) -> TechnicalDesign:
-        repair_messages = [
-            *base_messages,
-            AIMessage(content=json.dumps(validation_state["design"], ensure_ascii=False)),
-            HumanMessage(content=(
-                "Engineer 设计未通过确定性校验。请保留原设计中有效的部分，逐项修复以下错误，并重新输出完整技术设计。"
-                "所有服务、API、数据表应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端 API 或数据库。\n"
-                + "\n".join(f"- {error}" for error in errors)
-            )),
-        ]
-        return invoke_structured_with_repair(
-            structured_llm,
-            repair_messages,
-            schema_name="TechnicalDesign",
-            max_repair_attempts=get_settings().node_repair_attempts,
+        nonlocal arch_part, api_part, stage2_base_messages
+        current_design = validation_state["design"]
+        arch_errors, api_errors = _classify_validation_errors(
+            errors, current_design, required_ids
         )
+        if arch_errors:
+            current_arch_dict = {
+                "architecture_overview": current_design.get("architecture_overview", ""),
+                "architecture_style": current_design.get("architecture_style", ""),
+                "services": current_design.get("services") or [],
+                "db_schema": current_design.get("db_schema") or {},
+            }
+            arch_repair_messages = [
+                *stage1_base_messages,
+                AIMessage(content=json.dumps(current_arch_dict, ensure_ascii=False)),
+                HumanMessage(content=(
+                    "Engineer 第 1 阶段设计（架构、服务与数据表）未通过确定性校验。请保留原设计中有效的部分，逐项修复以下错误，"
+                    "并只重新输出第 1 阶段字段（architecture_overview、architecture_style、services、db_schema）。"
+                    "所有服务与数据表应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端数据库。\n"
+                    + "\n".join(f"- {error}" for error in arch_errors)
+                )),
+            ]
+            arch_part = invoke_structured_with_repair(
+                arch_llm,
+                arch_repair_messages,
+                schema_name="EngineerArchitectureData",
+                max_repair_attempts=get_settings().node_repair_attempts,
+            )
+            stage2_base_messages = build_stage2_base(arch_part)
+
+        if api_errors:
+            current_api_dict = {
+                "api_endpoints": current_design.get("api_endpoints") or [],
+                "tech_risks": current_design.get("tech_risks") or [],
+                "code_scaffold": current_design.get("code_scaffold") or {},
+            }
+            api_repair_messages = [
+                *stage2_base_messages,
+                AIMessage(content=json.dumps(current_api_dict, ensure_ascii=False)),
+                HumanMessage(content=(
+                    "Engineer 第 2 阶段设计（API、技术风险与代码骨架）未通过确定性校验。请保留原设计中有效的部分，逐项修复以下错误，"
+                    "并只重新输出第 2 阶段字段（api_endpoints、tech_risks、code_scaffold）。"
+                    "所有 API 应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端 API。\n"
+                    + "\n".join(f"- {error}" for error in api_errors)
+                )),
+            ]
+            api_part = invoke_structured_with_repair(
+                api_llm,
+                api_repair_messages,
+                schema_name="EngineerApiDelivery",
+                max_repair_attempts=get_settings().node_repair_attempts,
+            )
+
+        assert arch_part is not None and api_part is not None
+        return _merge_design_parts(arch_part, api_part)
 
     result, report, validation_repair_attempts = repair_until_valid(
         result,
