@@ -293,7 +293,7 @@ async def _execute_job(job: WorkflowJob, task: dict[str, Any], queue_wait_second
         target = pending[-1].get("target_node", "engineer")
         predecessor = {
             "planner": "input_normalize",
-            "solution": "plan_evaluator",
+            "solution": "planner",
             "engineer": "solution",
         }.get(target, "solution")
         steer_text = "\n".join(f"[{item.get('target_node')}] {item.get('content')}" for item in pending)

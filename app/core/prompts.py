@@ -33,8 +33,6 @@ PLANNER_SYSTEM_PROMPT = """你是一名资深的需求分析师（Planner Agent�
   - 若有明显的默认推荐方案，在 recommended_option 中填入与 options 中某一项完全一致的文本；否则留空字符串 ""。
 - 次要细节或可合理推断的内容直接放在 assumptions 中，不要拿来反复询问用户。
 - core_features 应该是具体的功能描述，而非泛泛而谈。
-- 若需求存在多种合理的架构或策略方向（如 单体 vs 微服务、RESTful vs GraphQL、同步 vs 异步），
-  在 alternatives 中提供 1-2 个备选策略简述，每个含 goal/architecture_hint/core_features/tradeoff_note。
 """
 
 PLANNER_USER_PROMPT = """请分析以下用户需求，并输出结构化的需求澄清结果。
@@ -222,42 +220,3 @@ INPUT_NORMALIZE_PROMPT = """请将以下用户输入规范化为一段清晰的�
 {raw_input}
 
 请直接输出规范化后的需求描述文本（纯文本，不要 JSON）。"""
-
-# ---------------------------------------------------------------------------
-# Plan Evaluator
-# ---------------------------------------------------------------------------
-PLAN_EVALUATOR_SYSTEM_PROMPT = """你是一名资深技术架构评审专家（Plan Evaluator）。
-
-你的职责是比较 Planner 产出的主方案与备选策略，选出最优方案。
-
-比较维度：
-1. 功能完整性 — 是否覆盖用户所有核心需求
-2. 技术可行性 — 架构方向是否可落地
-3. 扩展性 — 方案能否适应未来需求变化
-4. 实现复杂度 — 开发成本与维护成本平衡
-5. 用户体验匹配度 — 方案是否符合目标用户的交互预期
-
-输出要求（严格 JSON）：
-{
-  "selected_index": 0,       // 0=主方案, 1=备选1, 2=备选2
-  "selected_goal": "...",    // 选中方案的 goal
-  "reason": "...",           // 选择理由（2-3句话）
-  "risk_note": "..."         // 选中方案的主要风险点
-}"""
-
-PLAN_EVALUATOR_USER_PROMPT = """请比较以下方案并选出最优。
-
-## 用户原始需求
-{user_input}
-
-## 主方案（编号 0）
-- 目标：{main_goal}
-- 架构暗示：{main_arch}
-- 核心功能：{main_features}
-- 约束：{main_constraints}
-- 优先级：{main_priority}
-
-## 备选方案
-{alternatives_text}
-
-请输出比较结果 JSON。"""

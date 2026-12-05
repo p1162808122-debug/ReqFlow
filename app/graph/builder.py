@@ -29,7 +29,6 @@ from app.agents.solution_agent import solution_node
 from app.agents.engineer_agent import engineer_node
 from app.agents.reviewer_agent import reviewer_node
 from app.agents.repairer_agent import repairer_node
-from app.agents.plan_evaluator_agent import plan_evaluator_node
 
 
 def build_graph(checkpointer: MemorySaver | None = None):
@@ -43,7 +42,6 @@ def build_graph(checkpointer: MemorySaver | None = None):
     # ── 注册所有节点 ──────────────────────────────────────────
     builder.add_node("input_normalize", trace_node("input_normalize")(input_normalize_node))
     builder.add_node("planner", trace_node("planner")(planner_node))
-    builder.add_node("plan_evaluator", trace_node("plan_evaluator")(plan_evaluator_node))
     builder.add_node("human_clarification", trace_node("human_clarification", llm_calls=0)(human_clarification_node))
     builder.add_node("solution", trace_node("solution")(solution_node))
     builder.add_node("engineer", trace_node("engineer")(engineer_node))
@@ -53,10 +51,9 @@ def build_graph(checkpointer: MemorySaver | None = None):
     builder.add_node("package_output", trace_node("package_output", llm_calls=0)(package_output_node))
 
     # ── 固定边 ────────────────────────────────────────────────
-    # START -> input_normalize -> planner -> plan_evaluator
+    # START -> input_normalize -> planner
     builder.add_edge(START, "input_normalize")
     builder.add_edge("input_normalize", "planner")
-    builder.add_edge("planner", "plan_evaluator")
 
     # human_clarification -> planner（人工澄清后重新规划）
     builder.add_edge("human_clarification", "planner")
@@ -72,8 +69,8 @@ def build_graph(checkpointer: MemorySaver | None = None):
     builder.add_edge("package_output", END)
 
     # ── 条件边 ────────────────────────────────────────────────
-    # plan_evaluator -> human_clarification | solution
-    builder.add_conditional_edges("plan_evaluator", route_after_planner)
+    # planner -> human_clarification | solution
+    builder.add_conditional_edges("planner", route_after_planner)
 
     # reviewer -> human_approval | solution | engineer | repairer
     builder.add_conditional_edges("reviewer", route_after_reviewer)

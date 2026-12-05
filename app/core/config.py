@@ -142,14 +142,6 @@ class Settings(BaseModel):
     task_max_duration_seconds: int = Field(default_factory=lambda: int(os.getenv("TASK_MAX_DURATION_SECONDS", "1800")))
     task_max_llm_calls: int = Field(default_factory=lambda: int(os.getenv("TASK_MAX_LLM_CALLS", "40")))
 
-    # Plan-Verify (轻量并行规划)
-    plan_variants_enabled: bool = Field(
-        default_factory=lambda: os.getenv("PLAN_VARIANTS_ENABLED", "false").lower() == "true"
-    )
-    plan_variant_count: int = Field(
-        default_factory=lambda: int(os.getenv("PLAN_VARIANT_COUNT", "2"))
-    )
-
     # Paths
     data_dir: Path = Field(default=BASE_DIR / "data")
     templates_dir: Path = Field(default=BASE_DIR / "app" / "tools" / "templates")

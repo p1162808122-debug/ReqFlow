@@ -63,9 +63,6 @@ class AgentState(TypedDict, total=False):
     # ── Repairer ───────────────────────────────────────────────
     repair_attempted: Annotated[bool, _replace]
 
-    # ── Plan-Verify ────────────────────────────────────────────
-    plan_evaluation: Annotated[dict, _replace]
-
     # ── 预留扩展 ──────────────────────────────────────────────
     memory_hits: Annotated[list[dict], _append_list]
     execution_logs: Annotated[list[dict], _append_list]

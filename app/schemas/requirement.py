@@ -46,10 +46,6 @@ class ClarifiedRequirement(BaseModel):
     )
     assumptions: list[str] = Field(default_factory=list, description="假设条件")
     priority: str = Field("medium", description="需求优先级: high / medium / low")
-    alternatives: list[dict] = Field(
-        default_factory=list,
-        description="1-2个备选策略简述，每个含 goal/architecture_hint/core_features/tradeoff_note",
-    )
 
     @property
     def needs_clarification(self) -> bool:

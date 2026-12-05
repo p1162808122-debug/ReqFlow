@@ -21,13 +21,12 @@ const nodes: Node[] = [
   { key: 'package_output',      label: '产物打包',   icon: PackageOpen },
 ]
 
-// Map internal graph sub-nodes (evaluator/repairer) onto the 9-step
+// Map internal graph sub-nodes (repairer) onto the 9-step
 // timeline so active progress never resets when entering an internal sub-step.
 const STAGE_META: Record<string, StageMeta> = {
   queued:              { stepKey: 'queued',              label: '排队中' },
   input_normalize:     { stepKey: 'input_normalize',     label: '输入规范化' },
   planner:             { stepKey: 'planner',             label: '需求分析' },
-  plan_evaluator:      { stepKey: 'planner',             label: '需求完整度评估' },
   human_clarification: { stepKey: 'human_clarification', label: '人工澄清' },
   solution:            { stepKey: 'solution',            label: '方案设计' },
   engineer:            { stepKey: 'engineer',            label: '工程实现' },
