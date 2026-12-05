@@ -13,6 +13,7 @@ from app.core.llm import get_llm_with_tools, get_structured_llm
 from app.core.logger import logger
 from app.core.prompts import REVIEWER_SYSTEM_PROMPT, REVIEWER_USER_PROMPT
 from app.graph.state import AgentState
+from app.harness.structured import invoke_structured_with_repair
 from app.memory.short_term import add_entry, format_for_prompt
 from app.memory.few_shot import build_few_shot_for_task
 from app.memory.self_refine import reviewer_self_critique
@@ -65,7 +66,12 @@ def reviewer_node(state: AgentState) -> dict:
         ),
     ]
 
-    result: ReviewResult = structured_llm.invoke(messages)
+    result: ReviewResult = invoke_structured_with_repair(
+        structured_llm,
+        messages,
+        schema_name="ReviewResult",
+        max_repair_attempts=get_settings().node_repair_attempts,
+    )
     result_dict = result.model_dump()
     llm_passed = result_dict.get("passed", False)
 
@@ -100,7 +106,12 @@ def reviewer_node(state: AgentState) -> dict:
             full_feedback = "\n".join(conflict_lines)
 
         messages.append(HumanMessage(content=full_feedback))
-        result2: ReviewResult = structured_llm.invoke(messages)
+        result2: ReviewResult = invoke_structured_with_repair(
+            structured_llm,
+            messages,
+            schema_name="ReviewResult",
+            max_repair_attempts=get_settings().node_repair_attempts,
+        )
         result_dict = _apply_rule_based_adjustment(result2.model_dump(), prd_doc, technical_design)
 
         logger.info(

@@ -11,10 +11,12 @@ from datetime import datetime, timezone
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.core.config import get_settings
 from app.core.llm import get_structured_llm
 from app.core.logger import logger
 from app.core.prompts import PLANNER_SYSTEM_PROMPT, PLANNER_USER_PROMPT
 from app.graph.state import AgentState
+from app.harness.structured import invoke_structured_with_repair
 from app.memory.short_term import add_entry
 from app.schemas.requirement import ClarifiedRequirement
 from app.harness.validation import feature_ids
@@ -44,7 +46,12 @@ def planner_node(state: AgentState) -> dict:
         ),
     ]
 
-    result: ClarifiedRequirement = structured_llm.invoke(messages)
+    result: ClarifiedRequirement = invoke_structured_with_repair(
+        structured_llm,
+        messages,
+        schema_name="ClarifiedRequirement",
+        max_repair_attempts=get_settings().node_repair_attempts,
+    )
     result_dict = result.model_dump()
     ids = feature_ids(result_dict)
     result_dict["feature_ids"] = ids

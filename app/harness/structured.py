@@ -22,7 +22,12 @@ def invoke_structured_with_repair(
     repairs = 0
     while True:
         try:
-            return chain.invoke(messages)
+            result = chain.invoke(messages)
+            if result is None:
+                raise OutputParserException(
+                    f"{schema_name}: model returned no structured output (empty tool call or unparseable content)"
+                )
+            return result
         except (OutputParserException, ValidationError) as exc:
             if repairs >= max(0, max_repair_attempts):
                 raise

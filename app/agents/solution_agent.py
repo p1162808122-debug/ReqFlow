@@ -69,22 +69,12 @@ def solution_node(state: AgentState) -> dict:
         ),
     ]
 
-    result: PRDDocument | None = None
-    for attempt in range(1, 4):
-        result = invoke_structured_with_repair(
-            structured_llm,
-            messages,
-            schema_name="PRDDocument",
-            max_repair_attempts=get_settings().node_repair_attempts,
-        )
-        if result is not None:
-            break
-        logger.warning(
-            f"Solution structured output empty, retry {attempt}/3",
-            extra={"node": "solution"},
-        )
-    if result is None:
-        raise RuntimeError("Solution LLM returned empty structured output after 3 retries")
+    result: PRDDocument = invoke_structured_with_repair(
+        structured_llm,
+        messages,
+        schema_name="PRDDocument",
+        max_repair_attempts=get_settings().node_repair_attempts,
+    )
 
     normalized_requirement = dict(clarified_req)
     normalized_prd: dict = {}
@@ -101,15 +91,12 @@ def solution_node(state: AgentState) -> dict:
             "不要删除或重命名已有核心功能；功能 ID 会由系统与 Planner 结果同步。\n"
             + "\n".join(f"- {error}" for error in errors)
         )))
-        repaired = invoke_structured_with_repair(
+        return invoke_structured_with_repair(
             structured_llm,
             messages,
             schema_name="PRDDocument",
             max_repair_attempts=get_settings().node_repair_attempts,
         )
-        if repaired is None:
-            raise RuntimeError("Solution returned empty PRD during semantic repair")
-        return repaired
 
     result, report, semantic_repair_attempts = repair_until_valid(
         result,

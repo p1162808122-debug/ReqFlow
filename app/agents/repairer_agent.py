@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.llm import get_structured_llm
 from app.core.logger import logger
 from app.graph.state import AgentState
+from app.harness.structured import invoke_structured_with_repair
 from app.memory.short_term import add_entry
 from app.tools.coverage_metrics import missing_feature_mappings
 
@@ -90,10 +91,15 @@ def repairer_node(state: AgentState) -> dict:
     structured_llm = get_structured_llm(RepairOutput, temperature=0.2)
 
     try:
-        result: RepairOutput = structured_llm.invoke([
-            SystemMessage(content=REPAIRER_SYSTEM),
-            HumanMessage(content=prompt),
-        ])
+        result: RepairOutput = invoke_structured_with_repair(
+            structured_llm,
+            [
+                SystemMessage(content=REPAIRER_SYSTEM),
+                HumanMessage(content=prompt),
+            ],
+            schema_name="RepairOutput",
+            max_repair_attempts=settings.node_repair_attempts,
+        )
         repair_json = result.model_dump()
     except Exception as exc:
         logger.warning("Repairer LLM 调用失败，跳过修复", extra={"error": str(exc)[:200]})

@@ -54,3 +54,30 @@ def test_provider_errors_are_not_retried_as_schema_repairs():
 
     assert chain.calls == 1
     assert len(messages) == 1
+
+
+def test_none_structured_output_gets_bounded_repair():
+    chain = FakeChain([None, {"valid": True}])
+    messages = [HumanMessage(content="create a design")]
+
+    result = invoke_structured_with_repair(
+        chain, messages, schema_name="ClarifiedRequirement", max_repair_attempts=1
+    )
+
+    assert result == {"valid": True}
+    assert chain.calls == 2
+    assert len(messages) == 2
+    assert "no structured output" in messages[-1].content
+
+
+def test_none_structured_output_stops_after_repair_budget():
+    chain = FakeChain([None, None])
+    messages = [HumanMessage(content="create a design")]
+
+    with pytest.raises(OutputParserException, match="ClarifiedRequirement"):
+        invoke_structured_with_repair(
+            chain, messages, schema_name="ClarifiedRequirement", max_repair_attempts=1
+        )
+
+    assert chain.calls == 2
+    assert len(messages) == 2

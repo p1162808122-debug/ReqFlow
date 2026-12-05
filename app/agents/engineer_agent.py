@@ -95,26 +95,13 @@ def engineer_node(state: AgentState) -> dict:
     result_dict: dict = {}
     react_iterations = 0
 
-    empty_result_retries = 0
     for react_iterations in range(1, _MAX_REACT_ITERATIONS + 1):
-        result: TechnicalDesign | None = None
-        for empty_attempt in range(1, 4):
-            result = invoke_structured_with_repair(
-                structured_llm,
-                messages,
-                schema_name="TechnicalDesign",
-                max_repair_attempts=get_settings().node_repair_attempts,
-            )
-            if result is not None:
-                break
-            empty_result_retries += 1
-            logger.warning(
-                f"Engineer structured output empty, retry {empty_attempt}/3",
-                extra={"node": "engineer"},
-            )
-        if result is None:
-            logger.error("Engineer structured_llm returned None")
-            raise RuntimeError(f"Engineer LLM returned empty structured output after {empty_result_retries} retries")
+        result: TechnicalDesign = invoke_structured_with_repair(
+            structured_llm,
+            messages,
+            schema_name="TechnicalDesign",
+            max_repair_attempts=get_settings().node_repair_attempts,
+        )
         result_dict = result.model_dump()
 
         api_coverage = score_api_feature_coverage(prd_doc, result_dict)
@@ -191,15 +178,12 @@ def engineer_node(state: AgentState) -> dict:
             "所有服务、API、数据表应关联已有 related_feature_ids；若这是纯前端项目，不要为了通过检查而虚构服务端 API 或数据库。\n"
             + "\n".join(f"- {error}" for error in errors)
         )))
-        repaired = invoke_structured_with_repair(
+        return invoke_structured_with_repair(
             structured_llm,
             messages,
             schema_name="TechnicalDesign",
             max_repair_attempts=get_settings().node_repair_attempts,
         )
-        if repaired is None:
-            raise RuntimeError("Engineer returned empty design during semantic repair")
-        return repaired
 
     result, report, validation_repair_attempts = repair_until_valid(
         result,
