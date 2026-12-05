@@ -98,9 +98,10 @@ ENGINEER_SYSTEM_PROMPT = """你是一名资深的技术架构师（Engineer Agen
 输出要求（严格遵循 JSON Schema）：
 - architecture_overview: 架构概述
 - architecture_style: 架构风格
-- services: 服务组件列表（每个包含 name / responsibility / tech_stack）
-- db_schema: 数据库设计（database_type / tables / relationships；relationships、每个表的 indexes 必须是字符串数组；每个表可包含 related_features）
-- api_endpoints: API 端点列表（每个包含 method / path / description / request_body / response_body / auth_required / related_features）
+- services: 服务组件列表（每个包含 name / responsibility / tech_stack / related_feature_ids）
+- db_schema: 数据库设计（database_type / tables / relationships；relationships、每个表的 indexes 必须是字符串数组；每个表必须包含 related_feature_ids）
+- api_endpoints: API 端点列表（每个包含 method / path / description / request_body / response_body / auth_required / related_feature_ids）
+- related_feature_ids 必须是字符串数组，填写需求澄清结果 core_features 中给出的 feature_id 原文，不要填功能名称。
 - tech_risks: 技术风险列表（每个包含 risk / impact / mitigation）
 - code_scaffold: 代码骨架建议（directory_structure / key_files / dependencies）
 - code_scaffold.dependencies 必须是字符串数组，例如 ["backend: fastapi", "frontend: vue"]；不要输出按 server/client 分组的对象。
