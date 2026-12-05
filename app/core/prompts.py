@@ -173,9 +173,10 @@ PRD 文档：
 ENGINEER_SYSTEM_PROMPT += """
 
 Output budget:
-- This endpoint has an 8K completion limit. Keep the response compact and complete.
-- Use at most one service, one API endpoint, and one database table per PRD feature.
-- Keep descriptions to one or two sentences, table columns to the essential fields, risks to at most five, and key_files to at most five.
+- Keep responses compact and complete.
+- Cover every core persistent entity required by the PRD in db_schema.tables, keeping each table focused on 6–10 essential columns (primary key id, core business/foreign keys, status, created_at/timestamps) with concise one-sentence descriptions.
+- Keep API request_body and response_body concise (key fields and types instead of verbose nested mock payloads).
+- Keep descriptions to one or two sentences, tech_risks to at most five, and key_files to at most five.
 - Do not repeat the PRD or add explanatory prose outside the JSON object.
 
 Quality gate for this version:
@@ -194,6 +195,21 @@ ENGINEER_USER_PROMPT = ENGINEER_USER_PROMPT.replace(
     "{extra_context}",
     "{extra_context}\n\n{few_shot_examples}\n\n{task_memory}\n\nMemory / RAG context if available:\n{memory_context}",
 )
+
+ENGINEER_STAGE1_INSTRUCTION = """当前为技术设计第 1 阶段（架构、服务与数据库设计）：
+- 只输出 4 个顶层 JSON 字段：architecture_overview、architecture_style、services、db_schema。
+- 不要输出 api_endpoints、tech_risks、code_scaffold。
+- 每个 service 与每张 table 都必须填写 related_feature_ids（使用需求澄清结果 core_features 中的 feature_id 原文）。
+- 每张数据表保留 6-10 个核心字段（包含 id、关键业务字段/外键、status、created_at 等），单字段描述控制在一句话以内。"""
+
+ENGINEER_STAGE2_INSTRUCTION = """以下是第 1 阶段已确定的架构、服务与数据表摘要（请严格复用其中的服务名、表名、关键列名与 feature_id）：
+{arch_summary}
+
+当前为技术设计第 2 阶段（API 接口、技术风险与代码骨架设计）：
+- 只输出 3 个顶层 JSON 字段：api_endpoints、tech_risks、code_scaffold。
+- 不要重复输出 architecture_overview、architecture_style、services、db_schema。
+- 每个 API 端点必须填写 related_feature_ids（使用 core_features 中的 feature_id 原文），并与第 1 阶段的服务与数据表保持一致。
+- request_body / response_body 保持精简（列出关键字段与类型即可）；tech_risks 与 code_scaffold.key_files 各不超过 5 项。"""
 
 REVIEWER_SYSTEM_PROMPT += """
 
