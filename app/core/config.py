@@ -31,6 +31,12 @@ class Settings(BaseModel):
     openai_timeout_seconds: float = Field(
         default_factory=lambda: float(os.getenv("OPENAI_TIMEOUT_SECONDS", "180"))
     )
+    openai_max_tokens: int = Field(
+        default_factory=lambda: int(os.getenv("OPENAI_MAX_TOKENS", "32768"))
+    )
+    openai_reasoning_effort: str = Field(
+        default_factory=lambda: os.getenv("OPENAI_REASONING_EFFORT", "low").strip()
+    )
     structured_output_method: str = Field(
         default_factory=lambda: os.getenv("STRUCTURED_OUTPUT_METHOD", "function_calling")
     )

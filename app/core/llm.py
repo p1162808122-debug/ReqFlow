@@ -31,6 +31,45 @@ def _profile_or_none() -> dict | None:
     return _active_profile.get()
 
 
+def _resolve_reasoning_effort(profile: dict | None = None) -> str | None:
+    """Resolve optional reasoning_effort, returning None when unset."""
+    raw = (
+        profile.get("reasoning_effort")
+        if profile is not None and "reasoning_effort" in profile
+        else get_settings().openai_reasoning_effort
+    )
+    effort = str(raw).strip() if raw is not None else ""
+    return effort or None
+
+
+def _build_chat_openai(
+    *,
+    model: str,
+    api_key: str,
+    base_url: str,
+    temperature: float,
+    timeout: float,
+    max_tokens: int,
+    reasoning_effort: str | None = None,
+    extra_body: dict | None = None,
+) -> ChatOpenAI:
+    """Construct a ChatOpenAI instance with unified token budget and reasoning defaults."""
+    kwargs: dict = {
+        "model": model,
+        "api_key": api_key,
+        "base_url": base_url,
+        "temperature": temperature,
+        "timeout": timeout,
+        "max_retries": 2,
+        "max_tokens": max_tokens,
+    }
+    if reasoning_effort is not None:
+        kwargs["reasoning_effort"] = reasoning_effort
+    if extra_body is not None:
+        kwargs["extra_body"] = extra_body
+    return ChatOpenAI(**kwargs)
+
+
 def get_llm_for_profile(
     profile: dict,
     *,
@@ -38,14 +77,17 @@ def get_llm_for_profile(
     timeout_seconds: float | None = None,
 ) -> ChatOpenAI:
     """Build a non-cached model instance bound to a task Provider Profile."""
-    return ChatOpenAI(
+    settings = get_settings()
+    raw_max_tokens = profile.get("max_tokens")
+    max_tokens = int(raw_max_tokens) if raw_max_tokens is not None else settings.openai_max_tokens
+    return _build_chat_openai(
         model=profile["model"],
         api_key=profile["api_key"],
         base_url=profile["base_url"],
         temperature=temperature,
-        timeout=timeout_seconds if timeout_seconds is not None else get_settings().openai_timeout_seconds,
-        max_retries=2,
-        max_tokens=int(profile.get("max_tokens", 16384)),
+        timeout=timeout_seconds if timeout_seconds is not None else settings.openai_timeout_seconds,
+        max_tokens=max_tokens,
+        reasoning_effort=_resolve_reasoning_effort(profile),
     )
 
 
@@ -62,13 +104,14 @@ def _dashscope_extra_body() -> dict | None:
 @lru_cache()
 def _get_default_llm(temperature: float = 0.3) -> ChatOpenAI:
     settings = get_settings()
-    return ChatOpenAI(
+    return _build_chat_openai(
         model=settings.openai_model_name,
         api_key=settings.openai_api_key,
         base_url=settings.openai_api_base,
         temperature=temperature,
         timeout=settings.openai_timeout_seconds,
-        max_retries=2,
+        max_tokens=settings.openai_max_tokens,
+        reasoning_effort=_resolve_reasoning_effort(),
         extra_body=_dashscope_extra_body(),
     )
 
@@ -83,19 +126,7 @@ def get_llm(temperature: float = 0.3) -> ChatOpenAI:
 
 def get_creative_llm() -> ChatOpenAI:
     """获取用于创意/方案生成的高 temperature LLM。"""
-    profile = _profile_or_none()
-    if profile:
-        return get_llm_for_profile(profile, temperature=0.7)
-    settings = get_settings()
-    return ChatOpenAI(
-        model=settings.openai_model_name,
-        api_key=settings.openai_api_key,
-        base_url=settings.openai_api_base,
-        temperature=0.7,
-        timeout=settings.openai_timeout_seconds,
-        max_retries=2,
-        extra_body=_dashscope_extra_body(),
-    )
+    return get_llm(temperature=0.7)
 
 
 def get_structured_llm(schema, *, temperature: float = 0.3, method: str | None = None):

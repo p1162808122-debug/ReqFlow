@@ -109,3 +109,67 @@ def test_get_structured_llm_binds_to_current_active_profile(monkeypatch):
     assert chain_a["model"] == "workbuddy-ai/hy4flash-free"
     assert chain_b["model"] == "deepseek-flash"
     assert bound_models == ["workbuddy-ai/hy4flash-free", "deepseek-flash"]
+
+
+def test_llm_applies_default_token_budget_and_low_reasoning_effort(monkeypatch):
+    class FakeChatOpenAI:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(llm_module, "ChatOpenAI", FakeChatOpenAI)
+    monkeypatch.delenv("OPENAI_MAX_TOKENS", raising=False)
+    monkeypatch.delenv("OPENAI_REASONING_EFFORT", raising=False)
+    llm_module.get_settings.cache_clear()
+    llm_module._get_default_llm.cache_clear()
+    try:
+        default_llm = llm_module.get_llm(temperature=0.3)
+        creative_llm = llm_module.get_creative_llm()
+        profile_llm = llm_module.get_llm_for_profile(
+            _profile("workbuddy/deepseek-v4.1-flash", "http://127.0.0.1:3425/v1", "key-c")
+        )
+        assert default_llm.kwargs["max_tokens"] == 32768
+        assert default_llm.kwargs["reasoning_effort"] == "low"
+        assert creative_llm.kwargs["temperature"] == 0.7
+        assert creative_llm.kwargs["reasoning_effort"] == "low"
+        assert profile_llm.kwargs["max_tokens"] == 32768
+        assert profile_llm.kwargs["reasoning_effort"] == "low"
+    finally:
+        llm_module.get_settings.cache_clear()
+        llm_module._get_default_llm.cache_clear()
+
+
+def test_empty_reasoning_effort_omits_kwarg_and_profile_overrides(monkeypatch):
+    class FakeChatOpenAI:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(llm_module, "ChatOpenAI", FakeChatOpenAI)
+    monkeypatch.setenv("OPENAI_MAX_TOKENS", "49152")
+    monkeypatch.setenv("OPENAI_REASONING_EFFORT", "")
+    llm_module.get_settings.cache_clear()
+    llm_module._get_default_llm.cache_clear()
+    try:
+        default_llm = llm_module.get_llm(temperature=0.3)
+        assert default_llm.kwargs["max_tokens"] == 49152
+        assert "reasoning_effort" not in default_llm.kwargs
+
+        override_llm = llm_module.get_llm_for_profile(
+            {
+                **_profile("workbuddy/deepseek-v4.1-flash", "http://127.0.0.1:3425/v1", "key-d"),
+                "max_tokens": 24576,
+                "reasoning_effort": "medium",
+            }
+        )
+        assert override_llm.kwargs["max_tokens"] == 24576
+        assert override_llm.kwargs["reasoning_effort"] == "medium"
+
+        disabled_llm = llm_module.get_llm_for_profile(
+            {
+                **_profile("workbuddy/deepseek-v4.1-flash", "http://127.0.0.1:3425/v1", "key-e"),
+                "reasoning_effort": "  ",
+            }
+        )
+        assert "reasoning_effort" not in disabled_llm.kwargs
+    finally:
+        llm_module.get_settings.cache_clear()
+        llm_module._get_default_llm.cache_clear()
