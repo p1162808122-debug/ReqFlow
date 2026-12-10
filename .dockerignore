@@ -1,0 +1,11 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+data
+output
+frontend-vue/node_modules
+frontend-vue/dist
+.env
