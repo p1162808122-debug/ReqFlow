@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.storage.db import (
     TaskRecord,
@@ -114,6 +114,17 @@ async def list_tasks(limit: int = 50, offset: int = 0) -> list[dict]:
             }
             for r in records
         ]
+
+
+async def count_tasks_by_status() -> dict[str, int]:
+    """按状态统计任务数量，供仪表盘汇总使用。
+
+    用一条 GROUP BY 查询得到全量计数，避免前端靠截取最近 N 条列表来估算总数。
+    """
+    async with get_db_session() as session:
+        stmt = select(TaskRecord.status, func.count()).group_by(TaskRecord.status)
+        result = await session.execute(stmt)
+        return {str(status): int(count) for status, count in result.all()}
 
 
 async def list_tasks_by_status(statuses: list[str], limit: int = 200) -> list[dict]:

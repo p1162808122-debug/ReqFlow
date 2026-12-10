@@ -121,6 +121,32 @@ async def create_task(req: CreateTaskRequest):
     )
 
 
+@router.get("/stats")
+async def get_task_stats():
+    """仪表盘任务汇总：一次 GROUP BY 统计，不受列表分页条数限制。
+
+    分桶口径：
+      - running   = 排队中 / 执行中 / 正在安全暂停（流程仍在推进）
+      - pending   = 待人工处理（评审/澄清中断）+ 已暂停（等用户恢复）
+      - failed    = error（未达标，需优先排查的失败任务）
+      - cancelled 仅计入 total，不单列。
+    """
+    by_status = await repo_task.count_tasks_by_status()
+
+    def pick(*names: str) -> int:
+        return sum(by_status.get(name, 0) for name in names)
+
+    return {
+        "total": sum(by_status.values()),
+        "completed": pick("completed"),
+        "running": pick("queued", "running", "pausing"),
+        "pending": pick("waiting_human", "paused"),
+        "failed": pick("error"),
+        "cancelled": pick("cancelled"),
+        "by_status": by_status,
+    }
+
+
 @router.get("/{task_id}", response_model=TaskStatusResponse)
 async def get_task_status(task_id: str):
     task = await repo_task.get_task(task_id)

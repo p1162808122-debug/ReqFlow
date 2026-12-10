@@ -245,6 +245,16 @@ export interface TaskListItem {
   status: TaskStatus
 }
 
+export interface TaskStats {
+  total: number
+  completed: number
+  running: number
+  pending: number
+  failed: number
+  cancelled: number
+  by_status: Record<string, number>
+}
+
 // SSE event types
 export type SSEEventType =
   | 'node_start'
