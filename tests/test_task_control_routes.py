@@ -6,6 +6,42 @@ from fastapi import HTTPException
 from app.api import routes_task
 
 
+@pytest.mark.asyncio
+async def test_task_stats_buckets_every_status(monkeypatch):
+    counts = {
+        "completed": 12,
+        "error": 25,
+        "waiting_human": 1,
+        "cancelled": 1,
+        "running": 2,
+        "queued": 3,
+        "pausing": 1,
+        "paused": 4,
+    }
+    monkeypatch.setattr(routes_task.repo_task, "count_tasks_by_status", AsyncMock(return_value=counts))
+
+    stats = await routes_task.get_task_stats()
+
+    assert stats["total"] == sum(counts.values())
+    assert stats["completed"] == 12
+    assert stats["running"] == 6  # running + queued + pausing
+    assert stats["pending"] == 5  # waiting_human + paused
+    assert stats["failed"] == 25
+    assert stats["cancelled"] == 1
+    assert stats["by_status"] == counts
+
+
+@pytest.mark.asyncio
+async def test_task_stats_handles_empty_table(monkeypatch):
+    monkeypatch.setattr(routes_task.repo_task, "count_tasks_by_status", AsyncMock(return_value={}))
+
+    stats = await routes_task.get_task_stats()
+
+    assert stats["total"] == 0
+    assert stats["completed"] == 0
+    assert stats["running"] == 0 and stats["pending"] == 0 and stats["failed"] == 0
+
+
 def _task(status: str = "paused") -> dict:
     return {
         "task_id": "task-test",

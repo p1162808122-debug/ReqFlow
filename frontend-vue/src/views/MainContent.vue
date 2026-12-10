@@ -8,17 +8,20 @@ import {
   CircleAlert,
   Clock3,
   History,
+  Inbox,
   LoaderCircle,
   Plus,
   Sparkles,
 } from '@lucide/vue'
 import { useTaskApi } from '@/composables/useTaskApi'
-import type { TaskListItem } from '@/types'
+import type { TaskListItem, TaskStats } from '@/types'
 
 const router = useRouter()
-const { listTasks } = useTaskApi()
+const { listTasks, getTaskStats } = useTaskApi()
 
-const stats = ref({ total: 0, completed: 0, failed: 0, running: 0 })
+const stats = ref<TaskStats>({
+  total: 0, completed: 0, running: 0, pending: 0, failed: 0, cancelled: 0, by_status: {},
+})
 const recentTasks = ref<TaskListItem[]>([])
 
 const completionRate = computed(() => {
@@ -29,18 +32,16 @@ const completionRate = computed(() => {
 const statCards = computed(() => [
   { label: '总任务', value: stats.value.total, tone: 'blue', icon: Activity, note: '累计创建' },
   { label: '已完成', value: stats.value.completed, tone: 'green', icon: CheckCircle2, note: `完成率 ${completionRate.value}%` },
-  { label: '执行中', value: stats.value.running, tone: 'amber', icon: LoaderCircle, note: '实时处理中' },
-  { label: '未达标', value: stats.value.failed, tone: 'red', icon: CircleAlert, note: '建议优先处理' },
+  { label: '进行中', value: stats.value.running, tone: 'amber', icon: LoaderCircle, note: '排队与实时处理' },
+  { label: '待处理', value: stats.value.pending, tone: 'violet', icon: Inbox, note: '等待人工审批或恢复' },
+  { label: '未达标', value: stats.value.failed, tone: 'red', icon: CircleAlert, note: '失败任务，建议优先处理' },
 ])
 
 onMounted(async () => {
   try {
-    const tasks = await listTasks(20)
-    stats.value.total = tasks.length
-    stats.value.completed = tasks.filter(t => t.status === 'completed').length
-    stats.value.failed = tasks.filter(t => t.status === 'error').length
-    stats.value.running = tasks.filter(t => t.status === 'running').length
-    recentTasks.value = tasks.slice(0, 6)
+    const [taskStats, tasks] = await Promise.all([getTaskStats(), listTasks(6)])
+    stats.value = taskStats
+    recentTasks.value = tasks
   } catch { /* backend may be busy */ }
 })
 
@@ -159,7 +160,7 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
 /* ── Stats ──────────────────────────────── */
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 16px;
   margin-bottom: 20px;
 }
@@ -200,6 +201,7 @@ const statusMeta: Record<string, { label: string; cls: string }> = {
 .tone-green { color: var(--success); }
 .tone-amber { color: var(--warning); }
 .tone-red { color: var(--danger); }
+.tone-violet { color: #7955d9; }
 
 /* ── Actions ─────────────────────────────── */
 .actions-row {

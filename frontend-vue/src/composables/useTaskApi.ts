@@ -6,6 +6,7 @@ import type {
   FeedbackResponse,
   TaskResult,
   TaskListItem,
+  TaskStats,
   ProviderProfile,
   ProviderPayload,
   ProviderTestResponse,
@@ -110,6 +111,10 @@ export function useTaskApi() {
     })
     return data
   }
+  async function getTaskStats(): Promise<TaskStats> {
+    const { data } = await api.get<TaskStats>('/tasks/stats')
+    return data
+  }
   async function deleteTask(taskId: string): Promise<{
     checkpoint_deleted: boolean
     outputs_deleted: boolean
@@ -126,6 +131,7 @@ export function useTaskApi() {
     getTaskResult,
     generateManual,
     listTasks,
+    getTaskStats,
     deleteTask,
     listProviders,
     testProvider,
