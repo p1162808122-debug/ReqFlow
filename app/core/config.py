@@ -61,7 +61,7 @@ class Settings(BaseModel):
     app_env: str = Field(default_factory=lambda: os.getenv("APP_ENV", "development"))
     log_level: str = Field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
     max_reflow_count: int = Field(
-        default_factory=lambda: int(os.getenv("MAX_REFLOW_COUNT", "2"))
+        default_factory=lambda: int(os.getenv("MAX_REFLOW_COUNT", "3"))
     )
     prompt_version: str = Field(
         default_factory=lambda: os.getenv("PROMPT_VERSION", "v1")

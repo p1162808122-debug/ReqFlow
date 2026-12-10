@@ -148,8 +148,12 @@ REVIEWER_SYSTEM_PROMPT = """你是一名资深的技术评审专家（Reviewer A
 - reflow_target: 若未通过，建议回流目标（solution / engineer / none）
 - summary: 评审总结
 
-评审标准：
-- overall_score >= 7 且无 critical 问题时，passed = true
+评审标准与评分标尺（务实、以可交付为准，避免吹毛求疵）：
+- 8.0–9.0：核心模块、接口契约与数据模型完整自洽，仅少量锦上添花建议。
+- 7.0–7.9（通过区间）：P0/P1 核心功能模块均具备清晰的服务、核心 API 入口与数据持久化支撑，主流程可落地且无严重一致性硬伤；对于通过查询参数复用或合并在已有端点中的次要子特性、辅助统计/导出字段等，属合理精简，记为 medium/low 建议即可，应判定 passed = true。
+- < 7.0：存在核心功能模块整体缺少技术支撑、关键链路因矛盾无法实现、或明显违反需求硬约束（如零后端约束下虚构服务端）。
+- 仅在“整个核心 P0/P1 模块完全不可用/缺失核心支撑”或“存在致命架构/安全冲突”时标记 critical；局部缺失辅助端点或细节不一致优先标为 high/medium。
+- overall_score >= 7 且无 critical 问题时，passed 必须为 true，reflow_target = "none"。
 - 若 PRD 存在重大缺陷，reflow_target = "solution"
 - 若技术设计存在重大缺陷，reflow_target = "engineer"
 - 若两者都有问题，优先回流到 "solution"
@@ -174,8 +178,8 @@ ENGINEER_SYSTEM_PROMPT += """
 
 Output budget:
 - Keep responses compact and complete.
-- Keep services focused on cohesive domain modules (at most 8), and for server-backed products consolidate closely related entities so db_schema.tables stays within 10 core tables with 6–8 essential columns each (primary key id, core business/foreign keys, status, created_at/timestamps) and concise one-sentence descriptions.
-- For server-backed products, focus api_endpoints on core workflows and essential read/write operations across every feature (typically 8–16 endpoints; use query parameters/filters instead of proliferating minor CRUD variants), keeping request_body and response_body concise (key fields and types instead of verbose nested mock payloads).
+- Keep services focused on cohesive domain modules (at most 10), and for server-backed products consolidate closely related entities so db_schema.tables stays within 12 core tables with 5–8 essential columns each (primary key id, core business/foreign keys, status, created_at/timestamps) and concise one-sentence descriptions.
+- For server-backed products, cover every PRD feature module's core workflows with cohesive REST endpoints (typically 10–24 endpoints; reuse query parameters/filters instead of proliferating minor CRUD variants), keeping request_body and response_body concise (key fields and types instead of verbose nested mock payloads).
 - Keep descriptions to one or two sentences, tech_risks to at most five, and key_files to at most five.
 - Do not repeat the PRD or add explanatory prose outside the JSON object.
 
@@ -200,7 +204,7 @@ ENGINEER_STAGE1_INSTRUCTION = """当前为技术设计第 1 阶段（架构、�
 - 只输出 4 个顶层 JSON 字段：architecture_overview、architecture_style、services、db_schema。
 - 不要输出 api_endpoints、tech_risks、code_scaffold。
 - 每个 service 与每张 table 都必须填写 related_feature_ids（使用需求澄清结果 core_features 中的 feature_id 原文）。
-- 服务端持久化场景合并关联度高的实体，将 db_schema.tables 控制在 10 张核心表以内，services 不超过 8 个内聚模块；无后端纯前端产品则保持 db_schema.tables 与 relationships 为空。
+- 服务端持久化场景合并关联度高的实体，将 db_schema.tables 控制在 12 张核心表以内，services 不超过 10 个内聚模块；无后端纯前端产品则保持 db_schema.tables 与 relationships 为空。
 - 每张数据表保留 6-8 个核心字段（包含 id、关键业务字段/外键、status、created_at 等），单字段描述控制在一句话以内。"""
 
 ENGINEER_STAGE2_INSTRUCTION = """以下是第 1 阶段已确定的架构、服务与数据表摘要（请严格复用其中的服务名、表名、关键列名与 feature_id）：
@@ -210,14 +214,14 @@ ENGINEER_STAGE2_INSTRUCTION = """以下是第 1 阶段已确定的架构、服�
 - 只输出 3 个顶层 JSON 字段：api_endpoints、tech_risks、code_scaffold。
 - 不要重复输出 architecture_overview、architecture_style、services、db_schema。
 - 每个 API 端点必须填写 related_feature_ids（使用 core_features 中的 feature_id 原文），并与第 1 阶段的服务与数据表保持一致。
-- 服务端产品优先覆盖主流程与核心读写端点，api_endpoints 控制在 16 个以内（同类检索与过滤通过查询参数复用端点，避免拆出大量细碎 CRUD 接口）；无后端纯前端产品则保持 api_endpoints 为空。
+- 服务端产品优先覆盖所有核心模块的主流程与关键读写端点，api_endpoints 控制在 24 个以内（同类检索与过滤通过查询参数复用端点，避免拆出大量细碎 CRUD 接口）；无后端纯前端产品则保持 api_endpoints 为空。
 - request_body / response_body 保持精简（仅列关键字段名与类型即可）；tech_risks 与 code_scaffold.key_files 各不超过 5 项。"""
 
 REVIEWER_SYSTEM_PROMPT += """
 
 Additional hard review rule:
 - Determine the architecture from the PRD and clarified requirement before checking coverage.
-- For a server-backed product, check that each feature has appropriate API and persistent-data mappings; missing core mappings are serious Engineer issues.
+- For a server-backed product, verify module-level traceability (each feature module has cohesive service, core API endpoint(s), and persistent-data mappings). Consolidating sub-feature variants via query parameters or cohesive domain endpoints is acceptable and should NOT be penalized as missing endpoints; only flag genuine missing core workflows or schema/API contradictions.
 - For an explicitly browser-only product, API and server-database coverage are not applicable. Check instead that every feature ID maps to a browser service/component and that local persistence follows the PRD. Do not penalize empty HTTP or server-table lists, and do not recommend adding a backend that the PRD excludes.
 - Never accept a server API, authentication flow, or database table that conflicts with an explicit zero-backend constraint.
 - Include concrete issue descriptions naming the feature modules and the violated requirement.

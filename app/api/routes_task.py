@@ -85,7 +85,7 @@ async def create_task(req: CreateTaskRequest):
     initial_state = {
         "user_input": req.user_input,
         "task_id": task_id,
-        "max_reflow_count": 2,
+        "max_reflow_count": get_settings().max_reflow_count,
         "provider_profile_id": req.provider_profile_id,
         "metadata": {
             "task_id": task_id,
@@ -384,7 +384,7 @@ async def steer_task(task_id: str, req: SteerRequest):
             snapshot = task.get("state_snapshot") or {
                 "user_input": task.get("user_input", ""),
                 "task_id": task_id,
-                "max_reflow_count": 2,
+                "max_reflow_count": get_settings().max_reflow_count,
                 "provider_profile_id": task.get("provider_profile_id"),
             }
             await enqueue_start(task_id, snapshot)
@@ -419,7 +419,7 @@ async def _control(task_id: str, requested: str, allowed: set[str]):
             snapshot = task.get("state_snapshot") or {
                 "user_input": task.get("user_input", ""),
                 "task_id": task_id,
-                "max_reflow_count": 2,
+                "max_reflow_count": get_settings().max_reflow_count,
                 "provider_profile_id": task.get("provider_profile_id"),
             }
             await enqueue_start(task_id, snapshot)

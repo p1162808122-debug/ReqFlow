@@ -82,7 +82,7 @@ def reviewer_node(state: AgentState) -> dict:
     if llm_passed and not rule_passed:
         conflict_issues = [
             i for i in result_dict.get("issues", [])
-            if i.get("severity") in ("high", "medium")
+            if i.get("severity") in ("critical", "high", "medium")
         ]
         conflict_lines = [
             "你的评审结论为'通过'，但以下覆盖率问题不满足交付标准，请重新评审并给出'未通过'结论："
@@ -254,6 +254,31 @@ def _apply_rule_based_adjustment(
     elif issues and prd_tech_coverage < 0.8:
         review["overall_score"] = min(float(review.get("overall_score") or 0), 7.0)
 
+    if not severe_mapping_gap:
+        has_critical = any(
+            str(item.get("severity") or "").lower() == "critical"
+            for item in issues
+            if isinstance(item, dict)
+        )
+        has_high = any(
+            str(item.get("severity") or "").lower() == "high"
+            for item in issues
+            if isinstance(item, dict)
+        )
+        if not has_critical and not has_high:
+            # No high/critical defects means only minor suggestions remain; keep score in pass range.
+            review["tech_score"] = max(float(review.get("tech_score") or 0), 7.2)
+            review["overall_score"] = max(float(review.get("overall_score") or 0), 7.2)
+
+        overall_score = float(review.get("overall_score") or 0)
+        if overall_score >= 7.0 and not has_critical:
+            review["passed"] = True
+            review["reflow_target"] = ReviewTargetType.NONE
+        elif has_critical or overall_score < 7.0:
+            review["passed"] = False
+            if _target_value(review.get("reflow_target")) == "none":
+                review["reflow_target"] = _infer_reflow_target(issues)
+
     review["issues"] = issues
     review["suggestions"] = suggestions
     summary = review.get("summary") or ""
@@ -331,3 +356,23 @@ def _run_reviewer_tool_calling(
 
 def _target_value(target: Any) -> str:
     return str(getattr(target, "value", target or "none"))
+
+
+def _infer_reflow_target(issues: list[dict[str, Any]]) -> ReviewTargetType:
+    """Infer a sensible reflow target when the model left it as none on failure."""
+    has_solution = False
+    has_engineer = False
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        severity = str(issue.get("severity") or "").lower()
+        target = _target_value(issue.get("target")).lower()
+        if target == "solution" and severity in ("critical", "high"):
+            has_solution = True
+        elif target == "engineer":
+            has_engineer = True
+    if has_solution:
+        return ReviewTargetType.SOLUTION
+    if has_engineer:
+        return ReviewTargetType.ENGINEER
+    return ReviewTargetType.ENGINEER

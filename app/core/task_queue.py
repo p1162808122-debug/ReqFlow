@@ -10,6 +10,7 @@ from typing import Any
 
 from langgraph.types import Command
 
+from app.core.config import get_settings
 from app.core.logger import logger
 from app.core.observability import (
     begin_task_progress,
@@ -117,7 +118,7 @@ async def recover_pending_tasks() -> dict[str, int]:
             payload = snapshot or {
                 "user_input": task.get("user_input", ""),
                 "task_id": task_id,
-                "max_reflow_count": 2,
+                "max_reflow_count": get_settings().max_reflow_count,
             }
             await _queue.put(WorkflowJob(task_id=task_id, payload=payload, kind="start"))  # type: ignore[union-attr]
             recovered["queued"] += 1
@@ -145,7 +146,7 @@ async def recover_pending_tasks() -> dict[str, int]:
             payload = snapshot or {
                 "user_input": task.get("user_input", ""),
                 "task_id": task_id,
-                "max_reflow_count": 2,
+                "max_reflow_count": get_settings().max_reflow_count,
             }
             await _queue.put(WorkflowJob(task_id=task_id, payload=payload, kind="start"))  # type: ignore[union-attr]
             recovered["running"] += 1

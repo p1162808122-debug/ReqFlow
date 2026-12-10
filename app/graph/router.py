@@ -44,11 +44,13 @@ def route_after_reviewer(
 
     # 回流次数超限，转交人工
     reflow_count = state.get("reflow_count", 0)
-    max_reflow = state.get("max_reflow_count", 2)
+    max_reflow = state.get("max_reflow_count") or get_settings().max_reflow_count
     if reflow_count >= max_reflow:
         return "human_approval"
 
-    reflow_target = review.get("reflow_target", "none")
+    reflow_target = str(
+        getattr(review.get("reflow_target"), "value", review.get("reflow_target") or "none")
+    ).lower()
     if reflow_target == "solution":
         return "solution"
     elif reflow_target == "engineer":
@@ -71,12 +73,25 @@ def _should_repair(state: AgentState) -> bool:
 
 def route_after_human_approval(
     state: AgentState,
-) -> Literal["package_output", "solution"]:
+) -> Literal["package_output", "solution", "engineer"]:
     """人工审批之后的路由。
 
     - 批准 -> package_output
-    - 驳回 -> solution（重做）
+    - 驳回且问题在 PRD 或缺少前置产物 -> solution
+    - 驳回且主要是技术设计问题 -> engineer（保留 PRD，直接定向修订技术设计）
     """
     if state.get("human_approved", False):
         return "package_output"
-    return "solution"
+
+    prd_doc = state.get("prd_doc") or {}
+    technical_design = state.get("technical_design") or {}
+    if not prd_doc or not technical_design:
+        return "solution"
+
+    review = state.get("review_result") or {}
+    reflow_target = str(
+        getattr(review.get("reflow_target"), "value", review.get("reflow_target") or "")
+    ).lower()
+    if reflow_target == "solution":
+        return "solution"
+    return "engineer"

@@ -36,7 +36,7 @@ from app.tools.agent_tools import ENGINEER_PREP_TOOLS
 from app.storage.repo_memory import search_memory_sync
 from app.harness.coverage import (
     missing_feature_mappings,
-    repair_feature_mappings,
+    normalize_client_only_design,
     score_api_feature_coverage,
     score_db_feature_coverage,
     score_prd_tech_coverage,
@@ -221,6 +221,55 @@ def _classify_validation_errors(
     return arch_errors, api_errors
 
 
+def _format_existing_design_summary(design: dict | None, max_chars: int = 6000) -> str:
+    """Format a compact summary of the previous technical design for incremental revision."""
+    if not isinstance(design, dict) or not design:
+        return ""
+    db_schema = design.get("db_schema") or {}
+    tables = [
+        {
+            "table_name": tbl.get("table_name"),
+            "columns": [
+                (
+                    f"{c.get('name')}:{c.get('type')}"
+                    + (" NOT NULL" if c.get("nullable") is False else "")
+                    + (f" ({str(c.get('description'))[:40]})" if c.get("description") else "")
+                )
+                for c in (tbl.get("columns") or [])
+                if isinstance(c, dict) and c.get("name")
+            ],
+            "related_feature_ids": tbl.get("related_feature_ids") or [],
+        }
+        for tbl in (db_schema.get("tables") or [])
+        if isinstance(tbl, dict)
+    ]
+    endpoints = [
+        f"{ep.get('method', '')} {ep.get('path', '')} ({', '.join(ep.get('related_feature_ids') or [])}) - {str(ep.get('description') or '')[:80]}"
+        for ep in (design.get("api_endpoints") or [])
+        if isinstance(ep, dict)
+    ]
+    payload = {
+        "architecture_style": design.get("architecture_style", ""),
+        "database_type": db_schema.get("database_type", ""),
+        "services": [
+            {"name": s.get("name"), "related_feature_ids": s.get("related_feature_ids") or []}
+            for s in (design.get("services") or [])
+            if isinstance(s, dict)
+        ],
+        "tables": tables,
+        "api_endpoints": endpoints,
+    }
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if len(text) > max_chars:
+        text = text[:max_chars] + "\n...[truncated]"
+    return (
+        "以下是上一版技术设计摘要。请在此基础上做【定向修订】：保留未涉及问题的服务、表结构与 API 端点，"
+        "逐条修复上述评审或人工反馈中指出的问题，避免推倒重来引入新矛盾：\n"
+        + text
+        + "\n"
+    )
+
+
 def engineer_node(state: AgentState) -> dict:
     """Engineer 节点：基于 PRD 分两阶段生成完整技术设计方案。"""
     logger.info("Engineer Agent 开始执行", extra={"node": "engineer"})
@@ -229,8 +278,26 @@ def engineer_node(state: AgentState) -> dict:
     clarified_req = state.get("clarified_requirement", {})
     review_result = state.get("review_result")
     metadata = state.get("metadata", {}) or {}
+    human_feedback = str(state.get("human_feedback") or "").strip()
+    is_revision = bool(
+        state.get("human_approved") is False
+        or state.get("steer_instructions")
+        or (review_result and not review_result.get("passed", False))
+    )
 
-    extra_context = _format_review_feedback(review_result)
+    context_sections: list[str] = []
+    if is_revision and human_feedback:
+        context_sections.append(
+            f"人工驳回/补充修改要求（必须优先逐条落实，并在对应表与接口中体现）：\n{human_feedback}\n"
+        )
+    review_feedback = _format_review_feedback(review_result)
+    if review_feedback:
+        context_sections.append(review_feedback)
+    if is_revision:
+        existing_summary = _format_existing_design_summary(state.get("technical_design"))
+        if existing_summary:
+            context_sections.append(existing_summary)
+    extra_context = "\n".join(context_sections)
 
     # Tool calling 预热阶段：让 LLM 主动决定是否检索 memory，而非每次强制注入
     # memory_enabled 时才启用，否则跳过，memory_context 保持空字符串
@@ -406,10 +473,10 @@ def engineer_node(state: AgentState) -> dict:
     validation_state: dict = {}
 
     def validate_candidate(candidate: TechnicalDesign):
-        design, mapping_repairs = repair_feature_mappings(prd_doc, candidate.model_dump())
+        design = normalize_client_only_design(prd_doc, candidate.model_dump())
         report = validate_engineer(design, prd_doc, required_ids)
         validation_state["design"] = design
-        validation_state["mapping_repairs"] = mapping_repairs
+        validation_state["mapping_repairs"] = {"api": [], "db": []}
         return report
 
     def repair_candidate(errors: list[str]) -> TechnicalDesign:
@@ -539,6 +606,7 @@ def engineer_node(state: AgentState) -> dict:
         "technical_design": result_dict,
         **task_mem,
         "code_scaffold": code_scaffold,
+        "repair_attempted": False,
         "current_node": "engineer",
         "execution_logs": [
             {
