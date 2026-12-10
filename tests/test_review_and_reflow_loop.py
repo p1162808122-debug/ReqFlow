@@ -362,3 +362,73 @@ def test_human_rejection_routes_to_engineer_unless_solution_is_targeted():
         "reflow_count": 3,
         "repair_attempted": True,
     }) == "human_approval"
+
+
+def test_first_round_objective_gap_blocks_auto_pass():
+    prd = _base_prd()
+    design = _base_design()
+    # 学习进度与断点续播 has no API mapping -> objective gap (missing_api non-empty)
+    design["api_endpoints"] = design["api_endpoints"][:1]
+    assert missing_feature_mappings(prd, design)["api"] == ["学习进度与断点续播"]
+
+    review = {
+        "overall_score": 7.2,
+        "prd_score": 8.0,
+        "tech_score": 7.1,
+        "passed": True,
+        "reflow_target": ReviewTargetType.NONE,
+        "issues": [
+            {"category": "完整性", "severity": "medium", "description": "minor", "suggestion": "", "target": ReviewTargetType.ENGINEER},
+        ],
+        "suggestions": [],
+        "summary": "",
+    }
+
+    # First review round: score >= 7 with no critical, yet the gap blocks auto-pass.
+    first = reviewer_agent._apply_rule_based_adjustment(dict(review), prd, design, first_round=True)
+    assert first["passed"] is False
+    assert first["reflow_target"] == ReviewTargetType.ENGINEER
+    # fe7abd8d-style borderline: score exactly 7.0 is also blocked on objective gaps.
+    borderline = reviewer_agent._apply_rule_based_adjustment(
+        {**review, "overall_score": 7.0}, prd, design, first_round=True,
+    )
+    assert borderline["passed"] is False
+    # The failure routes to repairer (reflow=0, not attempted).
+    assert route_after_reviewer({
+        "review_result": {"passed": False, "reflow_target": "engineer"},
+        "reflow_count": 0,
+        "repair_attempted": False,
+    }) == "repairer"
+
+    # Later rounds keep the existing loose standard: auto-pass at >= 7 without critical.
+    later = reviewer_agent._apply_rule_based_adjustment(dict(review), prd, design, first_round=False)
+    assert later["passed"] is True
+    # Even in the first round, a fully mapped design still auto-passes normally.
+    clean = reviewer_agent._apply_rule_based_adjustment(dict(review), prd, _base_design(), first_round=True)
+    assert clean["passed"] is True
+
+
+def test_budget_drift_beyond_prompt_caps_warns_not_fails():
+    from app.harness.validation import validate_engineer
+
+    prd = _base_prd()
+    design = _base_design()
+    required_ids = [m["feature_id"] for m in prd["feature_modules"]]
+    both = list(required_ids)
+    design["api_endpoints"] = [
+        {"method": "GET", "path": f"/api/extra/{i}", "related_feature_ids": both}
+        for i in range(25)
+    ]
+    design["db_schema"]["tables"] = [
+        {
+            "table_name": f"extra_table_{i}",
+            "columns": [{"name": "id"}, {"name": "created_at"}],
+            "related_feature_ids": both,
+        }
+        for i in range(14)
+    ]
+
+    report = validate_engineer(design, prd, required_ids)
+    assert report.passed  # warnings only; budget is not a hard error
+    assert any("exceeds design budget of 24" in w for w in report.warnings)
+    assert any("exceeds design budget of 12" in w for w in report.warnings)

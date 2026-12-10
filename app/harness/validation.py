@@ -195,4 +195,11 @@ def validate_engineer(design: dict, prd: dict, required_ids: list[str] | None = 
                 warnings.append(f"priority feature {name} has no API mapping")
             if feature_id not in data_ids:
                 warnings.append(f"priority feature {name} has no database mapping")
+    # Budget drift guard: prompts cap the design at ~24 endpoints / 12 tables;
+    # warn when the design grows past it so endpoint-piling cannot mask gaps.
+    if not client_only:
+        if len(endpoints) > 24:
+            warnings.append(f"api_endpoints count {len(endpoints)} exceeds design budget of 24")
+        if len(tables) > 12:
+            warnings.append(f"db_schema tables count {len(tables)} exceeds design budget of 12")
     return ValidationReport(passed=not errors, errors=errors, warnings=warnings, metrics={"api_count": len(endpoints), "table_count": len(tables), "service_count": len(services), "mapped_features": len(referenced & set(required_ids)), "priority_feature_count": len(priority_features), "architecture_scope": "client_only" if client_only else "service_api_db"})

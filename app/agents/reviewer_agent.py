@@ -75,7 +75,12 @@ def reviewer_node(state: AgentState) -> dict:
     result_dict = result.model_dump()
     llm_passed = result_dict.get("passed", False)
 
-    result_dict = _apply_rule_based_adjustment(result_dict, prd_doc, technical_design)
+    # 首轮评审（尚未发生过回流）执行"客观缺口不得自动放行"的严标准
+    first_round = int(state.get("reflow_count", 0) or 0) == 0
+
+    result_dict = _apply_rule_based_adjustment(
+        result_dict, prd_doc, technical_design, first_round=first_round,
+    )
     rule_passed = result_dict.get("passed", False)
 
     # ReAct：若规则强制推翻了 LLM 的判断，把冲突点反馈给 LLM 重新评审一次
@@ -112,7 +117,9 @@ def reviewer_node(state: AgentState) -> dict:
             schema_name="ReviewResult",
             max_repair_attempts=get_settings().node_repair_attempts,
         )
-        result_dict = _apply_rule_based_adjustment(result2.model_dump(), prd_doc, technical_design)
+        result_dict = _apply_rule_based_adjustment(
+            result2.model_dump(), prd_doc, technical_design, first_round=first_round,
+        )
 
         logger.info(
             "Reviewer ReAct 第 2 轮（规则冲突修正）",
@@ -198,7 +205,15 @@ def _apply_rule_based_adjustment(
     review: dict[str, Any],
     prd_doc: dict[str, Any],
     technical_design: dict[str, Any],
+    *,
+    first_round: bool = False,
 ) -> dict[str, Any]:
+    """Apply deterministic coverage rules to an LLM review.
+
+    first_round=True tightens the auto-pass fallback: a design with objective
+    feature_id mapping gaps cannot be auto-passed even when the LLM scored it
+    >= 7 with no critical issue, so the Repairer gets a chance to close them.
+    """
     api_coverage = score_api_feature_coverage(prd_doc, technical_design)
     db_coverage = score_db_feature_coverage(prd_doc, technical_design)
     client_only = is_client_only_design(prd_doc, technical_design)
@@ -271,7 +286,12 @@ def _apply_rule_based_adjustment(
             review["overall_score"] = max(float(review.get("overall_score") or 0), 7.2)
 
         overall_score = float(review.get("overall_score") or 0)
-        if overall_score >= 7.0 and not has_critical:
+        objective_gap = bool(missing["api"] or missing["db"])
+        if first_round and objective_gap:
+            # 首轮：客观映射缺口优先于 LLM 分数，打回让 Repairer 定向补齐
+            review["passed"] = False
+            review["reflow_target"] = ReviewTargetType.ENGINEER
+        elif overall_score >= 7.0 and not has_critical:
             review["passed"] = True
             review["reflow_target"] = ReviewTargetType.NONE
         elif has_critical or overall_score < 7.0:

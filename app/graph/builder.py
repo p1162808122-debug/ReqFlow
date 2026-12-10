@@ -75,7 +75,7 @@ def build_graph(checkpointer: MemorySaver | None = None):
     # reviewer -> human_approval | solution | engineer | repairer
     builder.add_conditional_edges("reviewer", route_after_reviewer)
 
-    # human_approval -> package_output | solution
+    # human_approval -> package_output | solution | engineer
     builder.add_conditional_edges("human_approval", route_after_human_approval)
 
     # ── 编译 ──────────────────────────────────────────────────

@@ -556,7 +556,7 @@ def engineer_node(state: AgentState) -> dict:
     warnings_list = []
     if report.warnings:
         warnings_list.append(
-            f"{len(report.warnings)} 项优先级功能缺少 API/DB 映射，交由 Reviewer 按业务判断："
+            f"{len(report.warnings)} 项确定性校验提醒，交由 Reviewer 按业务判断："
             + "; ".join(report.warnings[:5])
         )
     if validation_repair_attempts:
