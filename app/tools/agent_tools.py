@@ -14,7 +14,7 @@ from langchain_core.tools import tool
 from app.core.config import get_settings
 from app.tools.registry import SkillMeta, get_tools_for_node, register
 from app.storage.repo_memory import search_memory_sync
-from app.tools.coverage_metrics import (
+from app.harness.coverage import (
     is_client_only_design,
     missing_feature_mappings,
     score_api_feature_coverage,

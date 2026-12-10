@@ -77,7 +77,7 @@
 | 创建任务、输入需求和示例需求 | 页面入口与表单 | <code>frontend-vue/src/views/CreateTask.vue</code>、<code>frontend-vue/src/composables/useTaskApi.ts</code> |
 | 需求怎么被理解、拆解和追问 | 需求分析规则与结构化结果 | <code>app/core/prompts.py</code>、<code>app/agents/planner_agent.py</code>、<code>app/schemas/requirement.py</code> |
 | PRD 包含哪些业务模块和流程 | 产品方案生成及字段定义 | <code>app/agents/solution_agent.py</code>、<code>app/schemas/prd.py</code> |
-| 业务功能如何映射到服务、数据表和 API | 技术方案生成及覆盖检查 | <code>app/agents/engineer_agent.py</code>、<code>app/schemas/design.py</code>、<code>app/tools/coverage_metrics.py</code> |
+| 业务功能如何映射到服务、数据表和 API | 技术方案生成及覆盖检查 | <code>app/agents/engineer_agent.py</code>、<code>app/schemas/design.py</code>、<code>app/harness/coverage.py</code> |
 | 评审标准、问题修复和回流目标 | 质量评审与条件路由 | <code>app/agents/reviewer_agent.py</code>、<code>app/agents/repairer_agent.py</code>、<code>app/graph/router.py</code> |
 | 澄清、审批、任务状态与结果展示 | 流程编排、API 和前端详情页 | <code>app/graph/builder.py</code>、<code>app/agents/orchestrator_agent.py</code>、<code>app/api/routes_task.py</code>、<code>frontend-vue/src/views/TaskDetail.vue</code> |
 | 交付物的保存和导出格式 | 结果组装、Markdown 模板和文件导出 | <code>app/agents/orchestrator_agent.py</code>、<code>app/tools/template_tool.py</code>、<code>app/tools/export_tool.py</code> |

@@ -19,7 +19,7 @@ from app.core.logger import logger
 from app.graph.state import AgentState
 from app.harness.structured import invoke_structured_with_repair
 from app.memory.short_term import add_entry
-from app.tools.coverage_metrics import missing_feature_mappings
+from app.harness.coverage import missing_feature_mappings
 
 REPAIRER_SYSTEM = """你是一名精准修复工程师。现有技术设计未能完全覆盖 PRD 的功能模块。
 

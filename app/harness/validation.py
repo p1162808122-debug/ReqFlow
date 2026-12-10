@@ -141,7 +141,7 @@ def validate_engineer(design: dict, prd: dict, required_ids: list[str] | None = 
     services = design.get("services") or []
     # Imported at call time to keep the shared coverage module independent of
     # this schema validator during module initialization.
-    from app.tools.coverage_metrics import is_client_only_design
+    from app.harness.coverage import is_client_only_design
     client_only = is_client_only_design(prd, design)
     service_ids = {
         str(feature_id)

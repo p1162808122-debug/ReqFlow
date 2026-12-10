@@ -1,5 +1,5 @@
 from app.harness.validation import feature_ids, synchronize_prd_feature_ids, validate_engineer
-from app.tools.coverage_metrics import (
+from app.harness.coverage import (
     is_client_only_design,
     missing_feature_mappings,
     normalize_client_only_design,

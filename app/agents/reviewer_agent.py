@@ -19,7 +19,7 @@ from app.memory.few_shot import build_few_shot_for_task
 from app.memory.self_refine import reviewer_self_critique
 from app.schemas.review import ReviewResult, ReviewTargetType
 from app.tools.agent_tools import REVIEWER_TOOLS
-from app.tools.coverage_metrics import (
+from app.harness.coverage import (
     collect_feature_terms,
     is_client_only_design,
     missing_feature_mappings,

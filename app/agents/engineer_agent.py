@@ -34,7 +34,7 @@ from app.schemas.design import (
 )
 from app.tools.agent_tools import ENGINEER_PREP_TOOLS
 from app.storage.repo_memory import search_memory_sync
-from app.tools.coverage_metrics import (
+from app.harness.coverage import (
     missing_feature_mappings,
     repair_feature_mappings,
     score_api_feature_coverage,
